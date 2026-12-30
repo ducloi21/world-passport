@@ -159,7 +159,7 @@
   }
 
   function getVisitDateParsed(cid) {
-    const raw = (state.visitedDates && state.visitedDates[cid]) ? String(state.visitedDates[cid]) : '';
+    const raw = normalizeVisitDate(state.visitedDates?.[cid]) || '';
     const m = raw.match(/^(\d{4})(?:-(\d{2}))?$/);
     if (m) return { year: m[1], month: m[2] || '' };
     return { year: String(CUR_YEAR), month: '' };
@@ -559,12 +559,6 @@
     filterRow.innerHTML = [`<button type="button" class="pill ${activeStampYear === 'all' ? 'active' : ''}" data-syear="all">${escapeHtml(t('allYears'))} (${all.length})</button>`]
       .concat(years.map(y => `<button type="button" class="pill ${activeStampYear === y ? 'active' : ''}" data-syear="${y}">${y} (${all.filter(e => e.year === y).length})</button>`))
       .join('');
-    filterRow.querySelectorAll('[data-syear]').forEach(btn => btn.addEventListener('click', () => {
-      activeStampYear = btn.dataset.syear;
-      renderStampModalContent();
-      if (document.getElementById('stampPreviewWrap').style.display !== 'none') generateStampPNG();
-    }));
-
     const shown = getStampEntries(activeStampYear);
     const grid = document.getElementById('stampGrid');
     if (!shown.length) {
@@ -576,10 +570,19 @@
       const hasMem = mem && ((mem.note && mem.note.trim()) || mem.photo);
       return `<button type="button" class="stamp-svg-card" data-stamp-id="${escapeHtml(e.id)}" style="--rot:${e.rot}deg;" aria-label="${escapeHtml(e.name)}">${buildStampSvg(e)}${hasMem ? '<span class="stamp-mem-dot" aria-hidden="true"></span>' : ''}</button>`;
     }).join('');
-    grid.querySelectorAll('[data-stamp-id]').forEach(btn => {
-      btn.addEventListener('click', () => openStampMemoryModal(btn.dataset.stampId));
-    });
   }
+
+  document.getElementById('stampYearFilter').addEventListener('click', e => {
+    const btn = e.target.closest('[data-syear]');
+    if (!btn) return;
+    activeStampYear = btn.dataset.syear;
+    renderStampModalContent();
+    if (document.getElementById('stampPreviewWrap').style.display !== 'none') generateStampPNG();
+  });
+  document.getElementById('stampGrid').addEventListener('click', e => {
+    const btn = e.target.closest('[data-stamp-id]');
+    if (btn) openStampMemoryModal(btn.dataset.stampId);
+  });
 
   function generateStampPNG() {
     const W = 1080, H = 1920;
@@ -651,6 +654,12 @@
       ctx.fillText(st.dateLabel, 0, 58);
       ctx.restore();
     });
+    if (shown.length > 15) {
+      ctx.textAlign = 'center';
+      ctx.font = '600 22px -apple-system, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(`+${shown.length - 15} quốc gia khác`, W/2, 1670);
+    }
 
     const footerTxt = ((state.storyFooter || DEFAULT_STORY_FOOTER).trim() || DEFAULT_STORY_FOOTER).toUpperCase();
     ctx.textAlign = 'center'; ctx.font = '700 24px -apple-system, sans-serif';

@@ -1,6 +1,19 @@
   // ---------------- STATE ----------------
   function safeClone(o) { return JSON.parse(JSON.stringify(o)); }
 
+  // Old onboarding saved {year,month}. Use a canonical string everywhere,
+  // including immediately after an older backup is restored.
+  function normalizeVisitDate(value) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (Object.keys(value).some(k => k !== 'year' && k !== 'month')) return null;
+      const {year, month} = value;
+      if (!['string','number'].includes(typeof year) || !/^\d{4}$/.test(String(year)) ||
+          (month != null && !['string','number'].includes(typeof month))) return null;
+      value = String(year) + (month == null || month === '' ? '' : '-' + String(month).padStart(2,'0'));
+    }
+    return typeof value === 'string' && /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(value) ? value : null;
+  }
+
   function loadState() {
     try {
       const rawV4 = localStorage.getItem(STORAGE_KEY_V4);
@@ -13,6 +26,7 @@
           travelerName: p.travelerName || 'Traveler',
           nationality: p.nationality || 'VN',
           onboarded: !!p.onboarded,
+          tourDone: p.tourDone === true,
           includeAppLink: typeof p.includeAppLink === 'boolean' ? p.includeAppLink : false,
           storyFooter: typeof p.storyFooter === 'string' && p.storyFooter.trim() ? p.storyFooter.trim() : DEFAULT_STORY_FOOTER,
           countries: p.countries && typeof p.countries === 'object' ? p.countries : {},
@@ -38,6 +52,7 @@
           activeTab: p.activeTab || 'map',
           watermarkOn: typeof p.watermarkOn === 'boolean' ? p.watermarkOn : true,
           travelerName: p.travelerName || 'Traveler',
+          nationality: 'VN', onboarded: false, tourDone: false, includeAppLink: false,
           countries: p.countries && typeof p.countries === 'object' ? p.countries : {},
           visitedDates: p.visitedDates && typeof p.visitedDates === 'object' ? p.visitedDates : {},
           rescueByCountry: p.rescueByCountry && typeof p.rescueByCountry === 'object' ? p.rescueByCountry : {},
@@ -62,6 +77,8 @@
           appLang: 'vi',
           activeTab: old.activeTab || 'map',
           watermarkOn: typeof old.watermarkOn === 'boolean' ? old.watermarkOn : true,
+          nationality: 'VN', onboarded: false, tourDone: false, includeAppLink: false, storyFooter: DEFAULT_STORY_FOOTER,
+          rescueByCountry: {}, stampMemories: {}, timeCapsule: null,
           travelerName: 'Traveler',
           countries: old.countries && typeof old.countries === 'object' ? old.countries : {},
           visitedDates: {},
@@ -88,6 +105,8 @@
         return {
           appLang: 'vi', activeTab: old.activeTab || 'map',
           watermarkOn: typeof old.watermarkOn === 'boolean' ? old.watermarkOn : true,
+          nationality: 'VN', onboarded: false, tourDone: false, includeAppLink: false, storyFooter: DEFAULT_STORY_FOOTER,
+          rescueByCountry: {}, stampMemories: {}, timeCapsule: null,
           travelerName: 'Traveler', countries: migratedCountries, visitedDates: {},
           savedPhrases: Array.isArray(old.savedPhrases) ? old.savedPhrases : [],
           activeLang: 'zh',
@@ -95,9 +114,11 @@
           checklistsByCountry: {}
         };
       }
-    } catch (e) {}
+    } catch (err) {
+      console.warn('[World Passport] Không đọc được dữ liệu đã lưu.', err.name);
+    }
     return {
-      appLang: 'vi', activeTab: 'map', watermarkOn: true, travelerName: 'Traveler', nationality: 'VN', onboarded: false, includeAppLink: false, storyFooter: DEFAULT_STORY_FOOTER,
+      appLang: 'vi', activeTab: 'map', watermarkOn: true, travelerName: 'Traveler', nationality: 'VN', onboarded: false, tourDone: false, includeAppLink: false, storyFooter: DEFAULT_STORY_FOOTER,
       countries: {}, visitedDates: {}, rescueByCountry: {}, stampMemories: {}, timeCapsule: null, savedPhrases: [], activeLang: 'zh',
       trip: { destId: '156', departDate: '', passportExp: '' },
       checklistsByCountry: {}
@@ -105,11 +126,41 @@
   }
 
   let state = loadState();
-  function saveState() { try { localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(state)); } catch (e) {} }
+  for (const [id, value] of Object.entries(state.visitedDates)) {
+    const normalized = normalizeVisitDate(value);
+    if (normalized) state.visitedDates[id] = normalized;
+    else delete state.visitedDates[id];
+  }
+
+  let lastStorageWarning = -Infinity;
+  let storageWarningUntil = 0;
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(state));
+      storageWarningUntil = 0;
+      return true;
+    } catch (err) {
+      const full = err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22;
+      const now = Date.now();
+      if (now - lastStorageWarning >= 8000) {
+        lastStorageWarning = now;
+        const msg = full
+          ? 'Chưa lưu được. Bộ nhớ trình duyệt đã đầy hoặc bị giới hạn (khoảng 5 MB). Hãy sao lưu JSON rồi giảm bớt ảnh.'
+          : 'Chưa lưu được. Trình duyệt chặn lưu trữ. Hãy sao lưu JSON và mở bằng Safari hoặc Chrome ngoài tab ẩn danh hay WebView.';
+        console.warn('[World Passport] ' + msg, err.name);
+        showToast(msg, 6000);
+        storageWarningUntil = now + 6000;
+      }
+      return false;
+    }
+  }
 
   // Runtime vars
   let worldGeoFeatures = [];
   let allCountriesList = [...FEATURED_COUNTRIES];
+  const countryMetaMap = new Map(allCountriesList.map(c => [c.id, c]));
+  const PIN_COUNTRIES = FEATURED_COUNTRIES.filter(c => Array.isArray(c.pin));
+  let globeGraticule = null;
   let currentContFilter = 'all';
   let countryQuery = '';
   let langSearchQuery = '';
@@ -134,13 +185,14 @@
   let globeAnimFrame = null;
   let globeTween = null;
 
-  function showToast(msg) {
+  function showToast(msg, duration = 2400) {
+    if (Date.now() < storageWarningUntil) return;
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), duration);
   }
 
   function escapeHtml(s) {
@@ -177,9 +229,7 @@
     renderTripStatus();
     renderChecklist();
     renderRescueCard();
-  renderTimeCapsule();
     renderTimeCapsule();
-    renderRescueCard();
   }
 
   document.getElementById('appLangSelect').addEventListener('change', e => {
@@ -210,6 +260,7 @@
       b.classList.toggle('active', a); b.setAttribute('aria-selected', a ? 'true' : 'false');
     });
     if (tabId === 'map' && globeCanvas) resizeGlobe();
+    else cancelGlobeDraw();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -259,7 +310,7 @@
 
   // ---------------- COUNTRY HELPERS ----------------
   function getCountryMeta(id) {
-    const found = allCountriesList.find(c => c.id === id);
+    const found = countryMetaMap.get(id);
     if (found) return found;
     return { id, code: ISO_NUM_TO_A2[id] || '', name: id, en: id, flag: getFlagByNumericId(id, id), cont: CONTINENT_BY_ISO[id] || 'other', lang: 'en', visaType: 'neutral', chk: 'mena_other', groups: [] };
   }
@@ -322,7 +373,7 @@
     document.getElementById('statCountries').textContent = String(st.countriesVisited);
     document.getElementById('statRegions').textContent = String(st.regionsVisited);
     document.getElementById('statWorldPct').textContent = `${st.pct}%`;
-    document.getElementById('progressFill').style.width = `${Math.max(st.pct, st.countriesVisited > 0 ? 4 : 0)}%`;
+    document.getElementById('progressFill').style.transform = `scaleX(${Math.max(st.pct, st.countriesVisited > 0 ? 4 : 0) / 100})`;
     document.getElementById('wantCountLabel').textContent = `${st.countriesWant} ${t('wantSuffix')}`;
 
     document.getElementById('rankCountMeta').textContent = `${curIdx + 1}/${RANKS.length}`;
@@ -339,15 +390,16 @@
 
   // ---------------- 3D ORTHOGRAPHIC GLOBE (CANVAS) ----------------
   function resizeGlobe() {
-    if (!globeCanvas) return;
+    if (!globeCanvas || document.hidden || state.activeTab !== 'map') return;
     const rect = globeCanvas.parentElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    globeCanvas.width = rect.width * dpr;
-    globeCanvas.height = rect.height * dpr;
+    const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 640 ? 1.5 : 2);
+    const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+    if (globeCanvas.width !== width) globeCanvas.width = width;
+    if (globeCanvas.height !== height) globeCanvas.height = height;
     globeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     globeBaseRadius = Math.min(rect.width, rect.height) * 0.43;
-    drawGlobe();
+    scheduleGlobeDraw();
   }
 
   function tweenGlobeTo(lon, lat, targetScale) {
@@ -360,10 +412,11 @@
     const start = performance.now();
     const dur = 620;
     globeTween = { r0, r1, s0, s1, start, dur };
+    scheduleGlobeDraw();
   }
 
   function drawGlobe() {
-    if (!globeCanvas || !globeCtx || !globeProj || !globePath) return;
+    if (document.hidden || state.activeTab !== 'map' || !globeCanvas || !globeCtx || !globeProj || !globePath) return;
     const rect = globeCanvas.parentElement.getBoundingClientRect();
     const W = rect.width, H = rect.height;
     if (W <= 0 || H <= 0) return;
@@ -404,7 +457,7 @@
 
     // Graticule
     globeCtx.beginPath();
-    globePath(d3.geoGraticule().step([30, 30])());
+    globePath(globeGraticule);
     globeCtx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
     globeCtx.lineWidth = 0.55;
     globeCtx.stroke();
@@ -413,7 +466,8 @@
     worldGeoFeatures.forEach(f => {
       const cid = String(f.id || '').padStart(3, '0');
       if (cid === '010') return;
-      let cst = getCountryState(cid).status;
+      const status = state.countries[cid]?.status || 'none';
+      let cst = status;
       if (globeTimelapseYear !== null) {
         if (cst === 'visited') {
           const vd = getVisitDateParsed(cid);
@@ -427,7 +481,7 @@
       globePath(f);
       const isJoint = !!jointFriend;
       const inFriend = isJoint && jointFriendSet.has(cid);
-      const isMeVis = getCountryState(cid).status === 'visited';
+      const isMeVis = status === 'visited';
       if (isJoint && globeTimelapseYear === null) {
         if (isMeVis && inFriend) {
           globeCtx.fillStyle = '#f3d98b'; globeCtx.strokeStyle = '#fff5cc'; globeCtx.lineWidth = 1.1;
@@ -464,7 +518,7 @@
       const phase = (Date.now() % 1100) / 1100;
       worldGeoFeatures.forEach(f => {
         const cid = String(f.id || '').padStart(3, '0');
-        if (getCountryState(cid).status !== 'visited') return;
+        if (state.countries[cid]?.status !== 'visited') return;
         const yr = parseInt(getVisitDateParsed(cid).year, 10) || CUR_YEAR;
         if (yr !== globeTimelapseYear) return;
         if (!f._centroid) f._centroid = d3.geoCentroid(f);
@@ -512,7 +566,7 @@
         if (d3.geoDistance(c, centerGeo) >= Math.PI / 2 - 0.12) continue;
         const pt = globeProj(c);
         if (!pt || pt[0] < 14 || pt[0] > W - 14 || pt[1] < 14 || pt[1] > H - 14) continue;
-        const cst = getCountryState(cid).status;
+        const cst = state.countries[cid]?.status;
         const prio = cst === 'visited' ? 2 : (cst === 'want' ? 1 : 0);
         // Hide very tiny countries until deep zoom unless marked
         if (prio === 0 && f._area < (globeScale >= 2.1 ? 0.0025 : 0.008)) continue;
@@ -551,11 +605,11 @@
     }
 
     // Pins for Singapore, Hong Kong, Macau
-    FEATURED_COUNTRIES.filter(c => Array.isArray(c.pin)).forEach(c => {
+    PIN_COUNTRIES.forEach(c => {
       if (!isVisible(c.pin)) return;
       const pt = globeProj(c.pin);
       if (!pt) return;
-      const cst = getCountryState(c.id).status;
+      const cst = state.countries[c.id]?.status;
       globeCtx.beginPath();
       globeCtx.arc(pt[0], pt[1], 4.2, 0, Math.PI * 2);
       globeCtx.fillStyle = cst === 'visited' ? '#f3d98b' : (cst === 'want' ? '#38bdf8' : '#cbd5e1');
@@ -609,7 +663,7 @@
     const x = clientX - rect.left, y = clientY - rect.top;
     // Check pins first
     const centerGeo = [-globeRotation[0], -globeRotation[1]];
-    for (const c of FEATURED_COUNTRIES.filter(x => Array.isArray(x.pin))) {
+    for (const c of PIN_COUNTRIES) {
       if (d3.geoDistance(c.pin, centerGeo) >= Math.PI / 2 - 0.02) continue;
       const pt = globeProj(c.pin);
       if (pt && Math.hypot(pt[0] - x, pt[1] - y) <= 10) return c.id;
@@ -624,30 +678,46 @@
     return null;
   }
 
-  function startGlobeLoop() {
-    if (globeAnimFrame) cancelAnimationFrame(globeAnimFrame);
-    function tick(now) {
-      if (globeTween) {
-        const p = Math.min(1, (now - globeTween.start) / globeTween.dur);
-        const ease = 1 - Math.pow(1 - p, 3);
-        globeRotation = [
-          globeTween.r0[0] + (globeTween.r1[0] - globeTween.r0[0]) * ease,
-          globeTween.r0[1] + (globeTween.r1[1] - globeTween.r0[1]) * ease,
-          0
-        ];
-        globeScale = globeTween.s0 + (globeTween.s1 - globeTween.s0) * ease;
-        drawGlobe();
-        if (p >= 1) globeTween = null;
-      } else if (globeAutoSpin && !globeDragging && state.activeTab === 'map') {
-        globeRotation[0] += 0.08;
-        drawGlobe();
-      } else if (globeTimelapseYear !== null && tlTimer && state.activeTab === 'map') {
-        drawGlobe();
-      }
-      globeAnimFrame = requestAnimationFrame(tick);
-    }
-    globeAnimFrame = requestAnimationFrame(tick);
+  // All gestures and animation paths share a single outstanding frame.
+  function cancelGlobeDraw() {
+    if (globeAnimFrame !== null) cancelAnimationFrame(globeAnimFrame);
+    globeAnimFrame = null;
   }
+
+  function scheduleGlobeDraw() {
+    if (!globeCanvas || document.hidden || state.activeTab !== 'map' || globeAnimFrame !== null) return;
+    globeAnimFrame = requestAnimationFrame(renderGlobeFrame);
+  }
+
+  function renderGlobeFrame(now) {
+    globeAnimFrame = null;
+    if (document.hidden || state.activeTab !== 'map') return;
+    const spin = globeAutoSpin && !globeDragging && !wasPinching;
+    if (globeTween) {
+      const p = Math.max(0, Math.min(1, (now - globeTween.start) / globeTween.dur));
+      const ease = 1 - Math.pow(1 - p, 3);
+      globeRotation = [
+        globeTween.r0[0] + (globeTween.r1[0] - globeTween.r0[0]) * ease,
+        globeTween.r0[1] + (globeTween.r1[1] - globeTween.r0[1]) * ease,
+        0
+      ];
+      globeScale = globeTween.s0 + (globeTween.s1 - globeTween.s0) * ease;
+      if (p >= 1) globeTween = null;
+    } else if (spin) globeRotation[0] += 0.08;
+    drawGlobe();
+    if (globeTween || spin || (globeTimelapseYear !== null && tlTimer)) scheduleGlobeDraw();
+  }
+
+  let wasPinching = false;
+  let globeResizeTimer;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      cancelGlobeDraw();
+      clearTimeout(globeResizeTimer);
+      globeDragging = wasPinching = false;
+      globeLastPt = null;
+    } else resizeGlobe();
+  });
 
   async function initGlobe() {
     const loadingEl = document.getElementById('globeLoading');
@@ -661,15 +731,17 @@
       const topo = await res.json();
       worldGeoFeatures = topojson.feature(topo, topo.objects.countries).features;
 
-      const existingIds = new Set(allCountriesList.map(c => c.id));
+      globeGraticule = d3.geoGraticule().step([30, 30])();
       worldGeoFeatures.forEach(f => {
         const fid = String(f.id || '').padStart(3, '0');
-        if (!fid || fid === '010' || existingIds.has(fid)) return;
+        if (!fid || fid === '010' || countryMetaMap.has(fid)) return;
         const enName = f.properties?.name || ('Country ' + fid);
-        allCountriesList.push({
+        const country = {
           id: fid, code: ISO_NUM_TO_A2[fid] || '', name: enName, en: enName, flag: getFlagByNumericId(fid, enName),
           cont: CONTINENT_BY_ISO[fid] || 'other', lang: 'en', visaType: 'neutral', chk: 'mena_other', groups: []
-        });
+        };
+        countryMetaMap.set(fid, country);
+        allCountriesList.push(country);
       });
 
       globeCanvas = document.getElementById('globeCanvas');
@@ -678,12 +750,16 @@
       globePath = d3.geoPath(globeProj, globeCtx);
 
       resizeGlobe();
-      window.addEventListener('resize', resizeGlobe);
+      window.addEventListener('resize', () => {
+        clearTimeout(globeResizeTimer);
+        globeResizeTimer = setTimeout(resizeGlobe, 120);
+      });
 
       const tooltip = document.getElementById('globeTooltip');
       let touchPinchDist = 0;
       let touchPinchScale = globeScale;
       let isTouchActive = false;
+      let touchReleaseTimer;
 
       function touchDist(t1, t2) {
         return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -691,6 +767,7 @@
 
       // Dedicated multi-touch handlers for iOS Safari / Android (1-finger rotate, 2-finger pinch zoom)
       globeCanvas.addEventListener('touchstart', e => {
+        clearTimeout(touchReleaseTimer);
         isTouchActive = true;
         globeTween = null;
         tooltip.classList.remove('show');
@@ -699,6 +776,7 @@
           globeLastPt = [e.touches[0].clientX, e.touches[0].clientY];
           globeDragDist = 0;
         } else if (e.touches.length >= 2) {
+          wasPinching = true;
           globeDragging = false;
           touchPinchDist = touchDist(e.touches[0], e.touches[1]);
           touchPinchScale = globeScale;
@@ -715,25 +793,27 @@
           globeRotation[0] += dx * sens;
           globeRotation[1] = Math.max(-75, Math.min(75, globeRotation[1] - dy * sens));
           globeLastPt = [e.touches[0].clientX, e.touches[0].clientY];
-          drawGlobe();
+          scheduleGlobeDraw();
         } else if (e.touches.length >= 2 && touchPinchDist > 10) {
           const d = touchDist(e.touches[0], e.touches[1]);
           globeScale = Math.max(0.85, Math.min(4.2, touchPinchScale * (d / touchPinchDist)));
-          drawGlobe();
+          scheduleGlobeDraw();
         }
         e.preventDefault();
       }, { passive: false });
 
       globeCanvas.addEventListener('touchend', e => {
         if (e.touches.length === 0) {
-          if (globeDragging && globeDragDist < 10 && globeLastPt) {
+          if (!wasPinching && globeDragging && globeDragDist < 10 && globeLastPt) {
             const cid = hitTestGlobe(globeLastPt[0], globeLastPt[1]);
             if (cid) openCountryModal(cid);
           }
           globeDragging = false;
           globeLastPt = null;
           touchPinchDist = 0;
-          setTimeout(() => { isTouchActive = false; }, 120);
+          wasPinching = false;
+          scheduleGlobeDraw();
+          touchReleaseTimer = setTimeout(() => { isTouchActive = false; }, 120);
         } else if (e.touches.length === 1) {
           touchPinchDist = 0;
           globeDragging = true;
@@ -742,7 +822,8 @@
       }, { passive: false });
 
       globeCanvas.addEventListener('touchcancel', () => {
-        globeDragging = false; globeLastPt = null; touchPinchDist = 0; isTouchActive = false;
+        globeDragging = wasPinching = false; globeLastPt = null; touchPinchDist = 0; isTouchActive = false;
+        scheduleGlobeDraw();
       });
 
       // Desktop mouse / pointer handlers
@@ -764,13 +845,13 @@
           globeRotation[0] += dx * sens;
           globeRotation[1] = Math.max(-75, Math.min(75, globeRotation[1] - dy * sens));
           globeLastPt = [e.clientX, e.clientY];
-          drawGlobe();
+          scheduleGlobeDraw();
           tooltip.classList.remove('show');
         } else {
           const cid = hitTestGlobe(e.clientX, e.clientY);
           if (cid) {
             const meta = getCountryMeta(cid);
-            const st = getCountryState(cid).status;
+            const st = state.countries[cid]?.status;
             const rect = globeCanvas.parentElement.getBoundingClientRect();
             const label = st === 'visited' ? ` · ${t('lblVisited')}` : (st === 'want' ? ` · ${t('lblWant')}` : '');
             tooltip.textContent = `${meta.flag} ${state.appLang === 'vi' ? meta.name : meta.en}${label}`;
@@ -790,32 +871,35 @@
         }
         globeDragging = false;
         globeLastPt = null;
+        scheduleGlobeDraw();
       });
       globeCanvas.addEventListener('pointerleave', () => {
         if (isTouchActive) return;
         globeDragging = false;
+        scheduleGlobeDraw();
         tooltip.classList.remove('show');
       });
       globeCanvas.addEventListener('wheel', e => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.12 : 0.89;
         globeScale = Math.max(0.85, Math.min(4.2, globeScale * factor));
-        drawGlobe();
+        scheduleGlobeDraw();
       }, { passive: false });
 
       renderCountryGrid();
       loadingEl.style.display = 'none';
-      startGlobeLoop();
+      scheduleGlobeDraw();
     } catch (err) {
       loadingEl.innerHTML = 'Đang dùng chế độ ngoại tuyến (không tải được quả cầu 3D).<br>Chọn quốc gia từ danh sách &amp; ô tìm kiếm bên dưới để check-in.';
     }
   }
 
-  document.getElementById('gZoomIn').addEventListener('click', () => { globeScale = Math.min(4.2, globeScale * 1.28); drawGlobe(); });
-  document.getElementById('gZoomOut').addEventListener('click', () => { globeScale = Math.max(0.85, globeScale * 0.78); drawGlobe(); });
+  document.getElementById('gZoomIn').addEventListener('click', () => { globeScale = Math.min(4.2, globeScale * 1.28); scheduleGlobeDraw(); });
+  document.getElementById('gZoomOut').addEventListener('click', () => { globeScale = Math.max(0.85, globeScale * 0.78); scheduleGlobeDraw(); });
   document.getElementById('gAutoSpin').addEventListener('click', e => {
     globeAutoSpin = !globeAutoSpin;
     e.currentTarget.classList.toggle('active', globeAutoSpin);
+    if (globeAutoSpin) scheduleGlobeDraw();
   });
   document.getElementById('gFocusAsia').addEventListener('click', () => tweenGlobeTo(108, 18, 2.2));
   document.getElementById('gFocusEurope').addEventListener('click', () => tweenGlobeTo(14, 50, 2.4));

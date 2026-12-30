@@ -43,7 +43,7 @@
     stopTimelapse();
     globeTimelapseYear = parseInt(e.target.value, 10);
     updateTimelapseUI();
-    drawGlobe();
+    scheduleGlobeDraw();
   });
 
   document.getElementById('tlResetBtn').addEventListener('click', () => {
@@ -51,7 +51,7 @@
     globeTimelapseYear = null;
     const b = document.getElementById('tlActiveBanner'); if (b) b.classList.remove('show');
     updateTimelapseUI();
-    drawGlobe();
+    scheduleGlobeDraw();
   });
 
   function focusGlobeOnYear(year) {
@@ -77,6 +77,7 @@
           const spinBtn = document.getElementById('gAutoSpin');
           if (spinBtn) spinBtn.classList.remove('active');
           globeTween = { r0: [...globeRotation], r1: [-c[0], -c[1], 0], s0: globeScale, s1: Math.max(1.25, globeScale), start: performance.now(), dur: 650 };
+          scheduleGlobeDraw();
         }
       }
     } else if (banner) {
@@ -94,13 +95,14 @@
     btn.textContent = '⏸ Dừng';
     updateTimelapseUI();
     focusGlobeOnYear(globeTimelapseYear);
-    drawGlobe();
+    scheduleGlobeDraw();
     tlTimer = setInterval(() => {
+      if (document.hidden || state.activeTab !== 'map') return;
       if (globeTimelapseYear >= maxY) { stopTimelapse(); return; }
       globeTimelapseYear++;
       updateTimelapseUI();
       focusGlobeOnYear(globeTimelapseYear);
-      drawGlobe();
+      scheduleGlobeDraw();
     }, 1500);
   });
 
@@ -357,9 +359,11 @@
   // ---------------- V4.3 FEATURE C: STAMP MEMORY CARD ----------------
   let activeMemCountryId = null;
   let editingMemPhoto = '';
+  let photoRevision = 0;
 
   function openStampMemoryModal(cid) {
     activeMemCountryId = cid;
+    photoRevision++;
     const meta = getCountryMeta(cid);
     const vd = getVisitDateParsed(cid);
     const mem = (state.stampMemories && state.stampMemories[cid]) || { note: '', photo: '' };
@@ -404,27 +408,40 @@
   document.getElementById('memPhotoInput').addEventListener('change', e => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => {
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 600;
-        let w = img.width, h = img.height;
-        if (w > h && w > maxSide) { h = Math.round((h * maxSide) / w); w = maxSide; }
-        else if (h >= w && h > maxSide) { w = Math.round((w * maxSide) / h); h = maxSide; }
+    const revision = ++photoRevision;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    const save = document.getElementById('memSaveBtn');
+    save.disabled = true;
+    function finishRead() {
+      URL.revokeObjectURL(url);
+      if (revision === photoRevision) save.disabled = false;
+    }
+    img.onload = () => {
+      try {
+        if (revision !== photoRevision || !activeMemCountryId) return;
+        const ratio = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        editingMemPhoto = c.toDataURL('image/jpeg', 0.72);
+        c.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+        c.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        editingMemPhoto = c.toDataURL('image/jpeg', 0.65);
         syncMemPhotoUI();
-      };
-      img.src = ev.target.result;
+      } catch (err) {
+        showToast('Không thể xử lý ảnh. Hãy chọn một ảnh nhỏ hơn.');
+      } finally { finishRead(); }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      if (revision === photoRevision) showToast('Không thể đọc ảnh này.');
+      finishRead();
+    };
+    img.src = url;
     e.target.value = '';
   });
 
   document.getElementById('memPhotoDeleteBtn').addEventListener('click', () => {
+    photoRevision++;
+    document.getElementById('memSaveBtn').disabled = false;
     editingMemPhoto = '';
     syncMemPhotoUI();
   });
@@ -432,6 +449,8 @@
   function closeStampMemoryModal() {
     document.getElementById('stampMemoryModal').classList.remove('open');
     activeMemCountryId = null;
+    photoRevision++;
+    document.getElementById('memSaveBtn').disabled = false;
   }
   document.getElementById('memModalClose').addEventListener('click', closeStampMemoryModal);
   document.getElementById('memCancelBtn').addEventListener('click', closeStampMemoryModal);
@@ -446,24 +465,25 @@
     if (!state.visitedDates) state.visitedDates = {};
     state.visitedDates[activeMemCountryId] = mm ? `${yy}-${mm}` : yy;
     if (!state.stampMemories) state.stampMemories = {};
+    const oldPhoto = state.stampMemories[activeMemCountryId]?.photo;
     if (note || editingMemPhoto) {
       state.stampMemories[activeMemCountryId] = { note, photo: editingMemPhoto };
     } else {
       delete state.stampMemories[activeMemCountryId];
     }
 
-    try {
-      localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(state));
+    if (saveState()) {
       showToast(t('savedOk'));
-    } catch (err) {
-      showToast('Bộ nhớ trình duyệt gần đầy — thử lưu không kèm ảnh nhé!');
-      delete state.stampMemories[activeMemCountryId].photo;
-      try { localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(state)); } catch (e2) {}
+    } else if (state.stampMemories[activeMemCountryId] && editingMemPhoto && editingMemPhoto !== oldPhoto) {
+      // Never discard an older, previously saved photo to fit a new one.
+      if (oldPhoto) state.stampMemories[activeMemCountryId].photo = oldPhoto;
+      else delete state.stampMemories[activeMemCountryId].photo;
+      if (saveState()) showToast('Đã lưu ngày và ghi chú. Ảnh mới không đủ chỗ lưu.', 5500);
     }
 
     renderStampModalContent();
     updateTimelapseUI();
-    drawGlobe();
+    scheduleGlobeDraw();
     closeStampMemoryModal();
   });
 
@@ -477,7 +497,7 @@
   document.getElementById('gFogBtn').addEventListener('click', e => {
     fogOfWarOn = !fogOfWarOn;
     e.currentTarget.classList.toggle('active', fogOfWarOn);
-    drawGlobe();
+    scheduleGlobeDraw();
   });
 
   document.getElementById('duelJointGlobeBtn').addEventListener('click', () => {
@@ -490,14 +510,14 @@
     b.classList.add('show');
     closeDuelModal();
     switchTab('map');
-    drawGlobe();
+    scheduleGlobeDraw();
   });
 
   document.getElementById('jointExitBtn').addEventListener('click', () => {
     jointFriend = null;
     jointFriendSet = new Set();
     document.getElementById('jointModeBanner').classList.remove('show');
-    drawGlobe();
+    scheduleGlobeDraw();
   });
 
   // ---------------- V5.0: LOCAL ADDRESS SAVE + MYMEMORY QUICK TRANSLATE ----------------
@@ -515,24 +535,35 @@
     if (!src) { showToast('Hãy nhập tên/địa chỉ khách sạn trước nhé'); return; }
     const targetLang = (meta.lang || 'en').slice(0, 2);
     const btn = document.getElementById('btnTranslateAddr');
+    if (btn.disabled) return;
     const orig = btn.textContent;
+    const dest = document.getElementById('rescueLocalAddrInput');
+    const originalAddress = dest.value;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    btn.disabled = true;
     btn.textContent = '...';
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(src)}&langpair=vi|${targetLang}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const tr = data?.responseData?.translatedText;
-      if (tr) {
-        document.getElementById('rescueLocalAddrInput').value = tr;
+      if (id !== (state.trip.destId || '156') || src !== document.getElementById('rescueHotelInput').value.trim() ||
+          dest.value !== originalAddress) return;
+      if (typeof tr === 'string' && tr.trim()) {
+        dest.value = tr;
         if (!state.rescueByCountry) state.rescueByCountry = {};
         state.rescueByCountry[id] = { ...(state.rescueByCountry[id] || {}), localAddr: tr };
         saveState();
         showToast('Đã dịch nhanh địa chỉ');
       } else throw new Error('Empty');
     } catch (e) {
-      showToast('Không dịch tự động được — hãy dán địa chỉ bản địa từ app đặt phòng nhé');
+      showToast(controller.signal.aborted ? 'Dịch quá 8 giây. Hãy thử lại khi mạng ổn định.' :
+        'Không dịch tự động được — hãy dán địa chỉ bản địa từ app đặt phòng nhé');
     } finally {
+      clearTimeout(timeout);
+      btn.disabled = false;
       btn.textContent = orig;
     }
   });
@@ -681,6 +712,12 @@
       y += 80;
     }
 
+    if (entries.length > 22) {
+      ctx.textAlign = 'left';
+      ctx.font = '600 22px -apple-system, sans-serif';
+      ctx.fillStyle = '#52525b';
+      ctx.fillText(`+${entries.length - 22} quốc gia khác`, rx + 48, y);
+    }
     const totalY = Math.max(1380, y + 40);
     dashLine(totalY);
     ctx.font = '800 28px ui-monospace, monospace';
@@ -820,7 +857,4 @@
   if (window.location.hash && window.location.hash.includes('duel=')) {
     const f = decodePassportCode(window.location.hash);
     if (f) openDuelModal(f);
-  }
-  if (typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis.onvoiceschanged !== undefined) {
-    window.speechSynthesis.onvoiceschanged = () => {};
   }

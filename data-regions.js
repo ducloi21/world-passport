@@ -170,7 +170,7 @@
     cn: {
       docs: ['Hộ chiếu gốc còn hạn tốt & visa Trung Quốc / hồ sơ cửa khẩu phù hợp', 'Tờ khai nhập cảnh và thông tin đặt phòng / vé máy bay khứ hồi', 'Lưu địa chỉ khách sạn bằng chữ Hán để đưa tài xế và lễ tân'],
       pay: ['Cài & xác minh Alipay, WeChat Pay liên kết thẻ quốc tế', 'Chuẩn bị eSIM không chặn ứng dụng phổ biến', 'Tải sẵn Amap / DiDi / Trip.com và ứng dụng dịch thuật'],
-      bag: ['Sạc dự phòng ghi rõ dung lượng (mAh) để ở hành lý xách tay', 'Chuẩn bị ít tiền mặt Nhân dân tệ lẻ dự phòng quầy nhỏ', 'Lưu sẵn bộ câu Tiếng Trung trong tab Sổ câu']
+      bag: ['Sạc dự phòng ghi rõ dung lượng (mAh) để ở hành lý xách tay', 'Chuẩn bị ít tiền mặt Nhân dân tệ lẻ dự phòng quầy nhỏ', 'Lưu sẵn bộ câu Tiếng Trung trong tab Phiên dịch']
     },
     tw: {
       docs: ['Kiểm tra giấy tờ / thủ tục nhập cảnh Đài Loan phù hợp diện đi', 'Lưu xác nhận vé khứ hồi và đặt phòng khách sạn tại Đài Loan', 'Điền tờ khai nhập cảnh trực tuyến Đài Loan trước khi bay (nếu áp dụng)'],
@@ -213,7 +213,7 @@
       bag: ['Trang phục kín đáo khi vào chùa tại Lào', 'Ổ cắm điện đa năng (chuẩn A / C)', 'Giày dễ tháo khi vào đền & thuốc chống muỗi']
     },
     vn: {
-      docs: ['CCCD / Hộ chiếu còn hạn cho chuyến đi nội địa hoặc nhập cảnh Việt Nam', 'Lưu vé máy bay / tàu xe và xác nhận khách sạn', 'Lưu sẵn câu Tiếng Việt trong tab Sổ câu nếu cần dùng cho khách nước ngoài'],
+      docs: ['CCCD / Hộ chiếu còn hạn cho chuyến đi nội địa hoặc nhập cảnh Việt Nam', 'Lưu vé máy bay / tàu xe và xác nhận khách sạn', 'Lưu sẵn câu Tiếng Việt trong tab Phiên dịch nếu cần dùng cho khách nước ngoài'],
       pay: ['Cài Grab / Be / Xanh SM để di chuyển thuận tiện', 'Chuẩn bị thanh toán chuyển khoản QR hoặc ít tiền mặt VND lẻ', 'SIM / eSIM Việt Nam ổn định'],
       bag: ['Trang phục theo vùng miền (Bắc mùa lạnh / Nam nắng ấm)', 'Kem chống nắng, áo mưa nhẹ & sạc dự phòng', 'Thuốc cá nhân cơ bản']
     },
@@ -230,7 +230,7 @@
     ru: {
       docs: ['Visa Nga / eVisa phù hợp diện đi & bảo hiểm du lịch', 'Lưu bản in xác nhận khách sạn, vé khứ hồi và lịch trình', 'Bản sao hộ chiếu lưu riêng'],
       pay: ['Lưu ý thẻ quốc tế có thể bị hạn chế tại Nga — kiểm tra phương án thanh toán & tiền mặt RUB trước bay', 'eSIM hoặc SIM địa phương phù hợp', 'Tải sẵn ứng dụng Yandex Maps / Yandex Go'],
-      bag: ['Ổ cắm điện chuyển đổi chuẩn C / F', 'Trang phục giữ ấm kỹ nếu đi mùa thu–đông', 'Lưu sẵn câu Tiếng Nga trong tab Sổ câu']
+      bag: ['Ổ cắm điện chuyển đổi chuẩn C / F', 'Trang phục giữ ấm kỹ nếu đi mùa thu–đông', 'Lưu sẵn câu Tiếng Nga trong tab Phiên dịch']
     },
     us: {
       docs: ['Visa Mỹ (US) còn hiệu lực & địa chỉ nơi lưu trú đầu tiên', 'Lưu ý khai báo hải quan thực phẩm, thuốc và hạt giống nghiêm ngặt', 'Bảo hiểm du lịch và bản sao giấy tờ'],

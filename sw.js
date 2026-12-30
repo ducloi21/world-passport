@@ -1,13 +1,15 @@
 'use strict';
 
-const CACHE_NAME = 'world-passport-v1.1';
+const CACHE_NAME = 'world-passport-v1.1.2';
 
 const APP_SHELL_ASSETS = [
-  './',
   './index.html',
   './styles.css',
   './manifest.json',
   './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png',
   './data-i18n.js',
   './data-phrases.js',
   './data-regions.js',
@@ -28,7 +30,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     // Cache local shell reliably
-    await cache.addAll(APP_SHELL_ASSETS);
+    await cache.addAll(APP_SHELL_ASSETS.map(path => new Request(path, { cache: 'reload' })));
     // Best-effort pre-cache external CDN libraries & world-atlas map data
     await Promise.allSettled(
       EXTERNAL_CDN_ASSETS.map(async (url) => {
@@ -47,65 +49,46 @@ self.addEventListener('activate', (event) => {
     const keys = await caches.keys();
     await Promise.all(
       keys
-        .filter((k) => k !== CACHE_NAME)
+        .filter((k) => k.startsWith('world-passport-v') && k !== CACHE_NAME)
         .map((k) => caches.delete(k))
     );
     await self.clients.claim();
   })());
 });
 
-self.addEventListener('fetch', (event) => {
+const INDEX_URL = new URL('./index.html', self.registration.scope).href;
+const SHELL_URLS = new Set(APP_SHELL_ASSETS.map(path => new URL(path, self.registration.scope).href));
+
+self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  const key = url.origin + url.pathname;
+  const html = key === self.registration.scope || key === INDEX_URL;
+  // Only handle the app shell and its pinned libraries. Never cache translations.
+  if (!html && !SHELL_URLS.has(key) && !EXTERNAL_CDN_ASSETS.includes(req.url)) return;
 
-  // Never cache live translation requests (privacy)
-  if (url.hostname.includes('mymemory.translated.net')) {
-    return;
-  }
+  const cache = caches.open(CACHE_NAME);
+  const cacheKey = html ? INDEX_URL : key;
+  const cached = cache.then(c => c.match(cacheKey)).catch(() => undefined);
+  const network = fetch(req, { cache: 'no-cache' });
+  const update = network.then(res => {
+    if (!res.ok) return;
+    const copy = res.clone();
+    return cache.then(c => c.put(cacheKey, copy))
+      .catch(err => console.warn('Cache update failed', err));
+  });
+  // Keep the background write alive even when the cached asset wins.
+  event.waitUntil(update.catch(() => undefined));
 
-  // Same-origin shell & JS/CSS: stale-while-revalidate
-  if (url.origin === self.location.origin) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(req, { ignoreSearch: true });
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.ok) cache.put(req, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })());
-    return;
-  }
-
-  // External CDN (d3, topojson, world-atlas): cache-first with background refresh
-  if (
-    url.hostname === 'cdn.jsdelivr.net' &&
-    (url.pathname.includes('d3') ||
-      url.pathname.includes('topojson-client') ||
-      url.pathname.includes('world-atlas'))
-  ) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(req);
-      if (cached) {
-        fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone());
-          })
-          .catch(() => {});
-        return cached;
-      }
-      try {
-        const res = await fetch(req, { mode: 'cors' });
-        if (res && res.ok) await cache.put(req, res.clone());
-        return res;
-      } catch (e) {
-        return new Response('', { status: 503, statusText: 'Offline' });
-      }
-    })());
+  const offline = () => new Response('Offline', { status: 503 });
+  if (html) {
+    event.respondWith(network.then(async res => {
+      if (res.ok) return res;
+      return (await cached) || res;
+    }).catch(async () => (await cached) || offline()));
+  } else {
+    event.respondWith(cached.then(hit => hit || network).catch(offline));
   }
 });

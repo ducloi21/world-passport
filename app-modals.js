@@ -31,6 +31,31 @@
     }
   });
 
+  // Move only rows whose position changed, keeping matching DOM nodes and focus.
+  function syncRows(container, rows) {
+    let next = container.firstChild;
+    for (const row of rows) {
+      if (row === next) next = next.nextSibling;
+      else container.insertBefore(row, next);
+    }
+    while (next) {
+      const unused = next;
+      next = next.nextSibling;
+      unused.remove();
+    }
+  }
+
+  const featuredIds = new Set(FEATURED_COUNTRIES.map(c => c.id));
+  const countryCards = new Map();
+  document.getElementById('countryGrid').addEventListener('click', e => {
+    const btn = e.target.closest('[data-open-cid]');
+    if (btn) openCountryModal(btn.dataset.openCid);
+  });
+  document.getElementById('cModalRegionsWrap').addEventListener('click', e => {
+    const btn = e.target.closest('[data-sub-id]');
+    if (btn) openSubregionModal(btn.dataset.subId, btn.dataset.subName, btn.dataset.subCustom === '1');
+  });
+
   document.getElementById('countrySearch').addEventListener('input', e => {
     countryQuery = e.target.value.trim();
     renderCountryGrid();
@@ -39,7 +64,7 @@
   function renderCountryGrid() {
     const q = norm(countryQuery);
     let list = allCountriesList.filter(c => {
-      const st = getCountryState(c.id).status;
+      const st = state.countries[c.id]?.status;
       if (currentContFilter === 'visited' && st !== 'visited') return false;
       if (currentContFilter === 'want' && st !== 'want') return false;
       if (['asia','europe','americas','oceania','mena_africa'].includes(currentContFilter) && c.cont !== currentContFilter) return false;
@@ -47,12 +72,12 @@
       return norm(`${c.name} ${c.en}`).includes(q);
     });
 
-    const featSet = new Set(FEATURED_COUNTRIES.map(c => c.id));
+    const priority = {visited: 2, want: 1};
     list.sort((a, b) => {
-      const as = getCountryState(a.id).status === 'visited' ? 2 : (getCountryState(a.id).status === 'want' ? 1 : 0);
-      const bs = getCountryState(b.id).status === 'visited' ? 2 : (getCountryState(b.id).status === 'want' ? 1 : 0);
+      const as = priority[state.countries[a.id]?.status] || 0;
+      const bs = priority[state.countries[b.id]?.status] || 0;
       if (bs !== as) return bs - as;
-      const af = featSet.has(a.id) ? 1 : 0, bf = featSet.has(b.id) ? 1 : 0;
+      const af = featuredIds.has(a.id) ? 1 : 0, bf = featuredIds.has(b.id) ? 1 : 0;
       if (bf !== af) return bf - af;
       return a.name.localeCompare(b.name, 'vi');
     });
@@ -64,7 +89,7 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">—</div>`;
       return;
     }
-    grid.innerHTML = shown.map(c => {
+    const cards = shown.map(c => {
       const cs = getCountryState(c.id);
       const st = cs.status;
       const regVisited = Object.values(cs.regions).filter(r => r && r.status === 'visited').length;
@@ -73,15 +98,22 @@
         : (st === 'want' ? `<span class="cc-badge want">${escapeHtml(t('lblWant'))}</span>` : '');
       const displayName = state.appLang === 'vi' ? c.name : c.en;
       const subText = regVisited > 0 ? `${regVisited} ${t('regionsDone')}` : (state.appLang === 'vi' ? c.en : c.name);
-      return `
-        <button type="button" class="country-card ${st !== 'none' ? st : ''}" data-open-cid="${escapeHtml(c.id)}">
+      const key = [state.appLang, st, regVisited].join(':');
+      const old = countryCards.get(c.id);
+      if (old?.key === key) return old.card;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `country-card ${st !== 'none' ? st : ''}`;
+      card.dataset.openCid = c.id;
+      card.innerHTML = `
           <div class="cc-top"><span class="cc-flag">${c.flag}</span>${badge}</div>
           <div class="cc-name">${escapeHtml(displayName)}</div>
           <div class="cc-sub">${escapeHtml(subText)}</div>
-        </button>
       `;
-    }).join('');
-    grid.querySelectorAll('[data-open-cid]').forEach(btn => btn.addEventListener('click', () => openCountryModal(btn.dataset.openCid)));
+      countryCards.set(c.id, {key, card});
+      return card;
+    });
+    syncRows(grid, cards);
   }
 
   // ---------------- COUNTRY DRILL-DOWN MODAL ----------------
@@ -132,6 +164,7 @@
   document.querySelectorAll('[data-c-status]').forEach(btn => btn.addEventListener('click', () => { editingCountryStatus = btn.dataset.cStatus; updateCountryStatusPickerUI(); syncCountryDateWrapVisibility(); }));
 
   document.getElementById('cModalOpenPhrase').addEventListener('click', () => {
+    if (!activeCountryId) return;
     const meta = getCountryMeta(activeCountryId);
     const target = meta.lang && LANG_BY_ID[meta.lang] ? meta.lang : 'en';
     closeCountryModal();
@@ -162,7 +195,6 @@
       html += `<div class="subregion-grid">${cs.customRegions.map(it => renderSubTile(it.id, it.name, '', cs.regions[it.id], true)).join('')}</div>`;
     }
     wrap.innerHTML = html || `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 0;">—</div>`;
-    wrap.querySelectorAll('[data-sub-id]').forEach(btn => btn.addEventListener('click', () => openSubregionModal(btn.dataset.subId, btn.dataset.subName, btn.dataset.subCustom === '1')));
   }
 
   function renderSubTile(id, name, sub, info, isCustom) {
@@ -186,7 +218,7 @@
     cs.regions[id] = { status: 'visited', note: '' };
     if (editingCountryStatus === 'none') { editingCountryStatus = 'visited'; cs.status = 'visited'; updateCountryStatusPickerUI(); }
     inp.value = '';
-    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); drawGlobe(); renderCountryGrid();
+    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid();
   });
 
   function closeCountryModal() { document.getElementById('countryModal').classList.remove('open'); activeCountryId = null; }
@@ -204,7 +236,7 @@
       state.visitedDates[activeCountryId] = mm ? `${yy}-${mm}` : yy;
     } else { delete state.visitedDates[activeCountryId]; }
     if (cs.status === 'none' && !cs.note && Object.keys(cs.regions).length === 0 && cs.customRegions.length === 0) delete state.countries[activeCountryId];
-    saveState(); renderHeroStatsAndRanks(); updateTimelapseUI(); drawGlobe(); renderCountryGrid(); closeCountryModal(); showToast(t('savedOk'));
+    const saved = saveState(); renderHeroStatsAndRanks(); updateTimelapseUI(); scheduleGlobeDraw(); renderCountryGrid(); closeCountryModal(); if (saved) showToast(t('savedOk'));
   });
 
   // Subregion modal
@@ -245,7 +277,7 @@
       cs.regions[regId] = { status: editingSrStatus, note };
       if (editingSrStatus === 'visited' && editingCountryStatus !== 'visited') { editingCountryStatus = 'visited'; cs.status = 'visited'; updateCountryStatusPickerUI(); }
     }
-    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); drawGlobe(); renderCountryGrid(); closeSrModal();
+    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid(); closeSrModal();
   });
   document.getElementById('srDeleteBtn').addEventListener('click', () => {
     if (!activeSubregion || !activeSubregion.isCustom) return;
@@ -263,7 +295,7 @@
   document.getElementById('resetCancelBtn').addEventListener('click', closeResetModal);
   document.getElementById('resetModal').addEventListener('click', e => { if (e.target.id === 'resetModal') closeResetModal(); });
   document.getElementById('resetConfirmBtn').addEventListener('click', () => {
-    state.countries = {}; state.visitedDates = {}; state.stampMemories = {}; globeTimelapseYear = null; saveState(); updateTimelapseUI(); renderHeroStatsAndRanks(); drawGlobe(); renderCountryGrid(); closeResetModal();
+    state.countries = {}; state.visitedDates = {}; state.stampMemories = {}; globeTimelapseYear = null; saveState(); updateTimelapseUI(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid(); closeResetModal();
   });
 
   // ---------------- STORY 9:16 PNG EXPORT (CLEAN EDITORIAL — NO MARITIME LABELS) ----------------
@@ -303,6 +335,13 @@
     ctx.restore();
   }
 
+  // Public Story exports must not include a phone number or a contact link
+  // even if an old local profile saved it as a display name or footer.
+  function storySafeText(value, fallback) {
+    const text = String(value || '').trim();
+    return !text || /zalo|@|https?:|(?:\+?\d[\s.()-]*){7,}/i.test(text) ? fallback : text;
+  }
+
   function generateStoryPNG() {
     const W = 1080, H = 1920;
     const canvas = document.createElement('canvas');
@@ -325,7 +364,7 @@
 
     const st = computeStats();
     const { current, curIdx } = getRankInfo(st);
-    const traveler = (state.travelerName || 'Traveler').trim() || 'Traveler';
+    const traveler = storySafeText(state.travelerName, 'Traveler');
     const rankTitle = current.names[state.appLang] || current.names.vi;
 
     // Crest emblem
@@ -370,7 +409,7 @@
       const proj = d3.geoNaturalEarth1().scale(174).translate([mapX + mapW / 2, mapY + mapH / 2 + 12]);
       const pGen = d3.geoPath(proj, ctx);
 
-      ctx.beginPath(); pGen(d3.geoGraticule().step([30, 30])());
+      ctx.beginPath(); pGen(globeGraticule);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)'; ctx.lineWidth = 1; ctx.stroke();
 
       worldGeoFeatures.filter(f => String(f.id || '').padStart(3, '0') !== '010').forEach(f => {
@@ -384,7 +423,7 @@
       });
 
       // Pins for Singapore, Hong Kong, Macau
-      FEATURED_COUNTRIES.filter(c => Array.isArray(c.pin)).forEach(c => {
+      PIN_COUNTRIES.forEach(c => {
         const pt = proj(c.pin);
         if (!pt) return;
         const cst = getCountryState(c.id).status;
@@ -402,13 +441,14 @@
     ctx.font = '700 24px -apple-system, sans-serif';
     ctx.fillText(`${t('statCountriesLbl').toUpperCase()} (${visitedMeta.length})`, 96, 1235);
 
-    let cx = 96, cy = 1272;
+    let cx = 96, cy = 1272, drawn = 0;
     ctx.font = '700 24px -apple-system, sans-serif';
     visitedMeta.slice(0, 18).forEach(m => {
       const lbl = `${m.flag} ${state.appLang === 'vi' ? m.name : m.en}`;
       const tw = ctx.measureText(lbl).width + 36;
       if (cx + tw > W - 96) { cx = 96; cy += 60; }
-      if (cy > 1680) return;
+      if (cy > 1632) return;
+      drawn++;
       ctx.fillStyle = 'rgba(212, 175, 55, 0.16)';
       roundRect(ctx, cx, cy, tw, 46, 23); ctx.fill();
       ctx.strokeStyle = 'rgba(243, 217, 139, 0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -417,8 +457,14 @@
       cx += tw + 12;
     });
 
+    if (visitedMeta.length > drawn) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 22px -apple-system, sans-serif';
+      ctx.fillText(`+${visitedMeta.length - drawn} quốc gia khác`, 96, 1716);
+    }
+
     // Neutral editorial footer (NO personal phone/contact info on exported Story PNG)
-    const footerTxt = ((state.storyFooter || DEFAULT_STORY_FOOTER).trim() || DEFAULT_STORY_FOOTER).toUpperCase();
+    const footerTxt = storySafeText(state.storyFooter, DEFAULT_STORY_FOOTER).toUpperCase();
     ctx.textAlign = 'center';
     ctx.font = '700 24px -apple-system, sans-serif';
     const fw = Math.min(W - 140, Math.max(460, ctx.measureText(footerTxt).width + 88));
@@ -450,7 +496,8 @@
     state.travelerName = document.getElementById('storyNameInput').value.trim() || 'Traveler';
     state.storyFooter = document.getElementById('storyFooterInput').value.trim() || DEFAULT_STORY_FOOTER;
     syncStoryPresetActive();
-    saveState(); generateStoryPNG(); showToast(t('savedOk'));
+    if (saveState()) showToast(t('savedOk'));
+    generateStoryPNG();
   });
   document.getElementById('storyFooterInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') document.getElementById('storyApplyNameBtn').click();
@@ -472,12 +519,28 @@
   document.getElementById('storyModal').addEventListener('click', e => { if (e.target.id === 'storyModal') closeStoryModal(); });
 
   // ---------------- TAB 2: PHRASEBOOK (15 LANGUAGES) ----------------
+  const languageButtons = new Map();
   function renderLangBar() {
     const q = norm(langSearchQuery);
     const filtered = LANG_LIST.filter(l => !q || norm(`${l.name} ${l.id} ${l.kw}`).includes(q));
-    document.getElementById('langBar').innerHTML = filtered.length
-      ? filtered.map(l => `<button type="button" class="lang-pill ${state.activeLang === l.id ? 'active' : ''}" data-lang="${l.id}">${l.flag} ${escapeHtml(l.name)} (${l.id})</button>`).join('')
-      : `<span style="font-size:12.5px; color:var(--text-muted); padding:6px;">—</span>`;
+    const bar = document.getElementById('langBar');
+    if (!filtered.length) {
+      bar.innerHTML = '<span style="font-size:12.5px; color:var(--text-muted); padding:6px;">—</span>';
+      return;
+    }
+    syncRows(bar, filtered.map(l => {
+      let button = languageButtons.get(l.id);
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'lang-pill';
+        button.dataset.lang = l.id;
+        button.textContent = `${l.flag} ${l.name} (${l.id})`;
+        languageButtons.set(l.id, button);
+      }
+      button.classList.toggle('active', state.activeLang === l.id);
+      return button;
+    }));
   }
   document.getElementById('langSearch').addEventListener('input', e => { langSearchQuery = e.target.value.trim(); renderLangBar(); });
   document.getElementById('langBar').addEventListener('click', e => {
@@ -514,9 +577,6 @@
   }
   if (typeof window.speechSynthesis !== 'undefined') {
     loadVoicesAsync();
-    if (window.speechSynthesis.addEventListener) {
-      window.speechSynthesis.addEventListener('voiceschanged', loadVoicesAsync);
-    }
     window.speechSynthesis.onvoiceschanged = loadVoicesAsync;
   }
 
@@ -546,6 +606,7 @@
     } catch (e) { showToast(noVoiceMsg); }
   }
 
+  const phraseCards = new Map();
   function renderPhrases() {
     const q = norm(phraseQuery);
     const list = PHRASES.filter(p => {
@@ -557,11 +618,15 @@
     });
     const container = document.getElementById('phraseList');
     if (!list.length) { container.innerHTML = `<div class="empty-state">—</div>`; return; }
-    container.innerHTML = list.map(p => {
+    const rows = list.map(p => {
       const catLbl = PHRASE_CAT_NAMES[p.cat]?.[state.appLang] || PHRASE_CAT_NAMES[p.cat]?.vi || p.cat;
       const isSaved = state.savedPhrases.includes(p.id);
-      return `
-        <article class="phrase-card ${isSaved ? 'saved' : ''}">
+      const key = [state.appLang, isSaved].join(':');
+      const old = phraseCards.get(p.id);
+      if (old?.key === key) return old.card;
+      const card = document.createElement('article');
+      card.className = `phrase-card ${isSaved ? 'saved' : ''}`;
+      card.innerHTML = `
           <div class="phrase-top">
             <div><div class="phrase-cat">${escapeHtml(catLbl)}</div><h3 class="phrase-vi">${escapeHtml(p.vi)}</h3></div>
             <button type="button" class="star-btn ${isSaved ? 'active' : ''}" data-star-id="${p.id}">${isSaved ? '★' : '☆'}</button>
@@ -573,28 +638,34 @@
             <button type="button" class="btn btn-ghost btn-sm" data-speak-id="${p.id}">${escapeHtml(t('btnListen'))}</button>
             <button type="button" class="btn btn-outline-gold btn-sm" data-show-id="${p.id}">${escapeHtml(t('btnShow'))}</button>
           </div>
-        </article>
       `;
-    }).join('');
-    container.querySelectorAll('[data-star-id]').forEach(btn => btn.addEventListener('click', () => {
-      const id = btn.dataset.starId;
-      const i = state.savedPhrases.indexOf(id);
-      if (i >= 0) state.savedPhrases.splice(i, 1); else state.savedPhrases.push(id);
+      phraseCards.set(p.id,{key,card});
+      return card;
+    });
+    syncRows(container, rows);
+  }
+  document.getElementById('phraseList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-star-id],[data-speak-id],[data-show-id]');
+    if (!btn) return;
+    const {starId, speakId, showId} = btn.dataset;
+    if (starId) {
+      const i = state.savedPhrases.indexOf(starId);
+      if (i >= 0) state.savedPhrases.splice(i, 1); else state.savedPhrases.push(starId);
       saveState(); renderPhraseCats(); renderPhrases();
-    }));
-    container.querySelectorAll('[data-speak-id]').forEach(btn => btn.addEventListener('click', () => {
-      const p = PHRASES.find(x => x.id === btn.dataset.speakId); if (p) speakText(p.native, p.lang);
-    }));
-    container.querySelectorAll('[data-show-id]').forEach(btn => btn.addEventListener('click', () => {
-      const p = PHRASES.find(x => x.id === btn.dataset.showId); if (!p) return;
+      return;
+    }
+    const p = PHRASES.find(x => x.id === (speakId || showId));
+    if (!p) return;
+    if (speakId) speakText(p.native, p.lang);
+    else {
       currentShowcardPhrase = p;
       document.getElementById('showcardCat').textContent = `${LANG_BY_ID[p.lang]?.flag || ''} ${LANG_BY_ID[p.lang]?.name || ''}`;
       document.getElementById('showcardZh').textContent = p.native;
       document.getElementById('showcardPinyin').textContent = p.py;
       document.getElementById('showcardVi').textContent = p.vi;
       document.getElementById('showcardOverlay').classList.add('open');
-    }));
-  }
+    }
+  });
   document.getElementById('showcardClose').addEventListener('click', () => { document.getElementById('showcardOverlay').classList.remove('open'); currentShowcardPhrase = null; });
   document.getElementById('showcardSpeak').addEventListener('click', () => { if (currentShowcardPhrase) speakText(currentShowcardPhrase.native, currentShowcardPhrase.lang); });
 
@@ -668,12 +739,8 @@
     const destId = state.trip.destId || '156';
     const meta = getCountryMeta(destId);
     const list = getChecklistForCountry(destId);
-    const done = list.filter(i => i.done).length;
-    const pct = list.length ? Math.round((done / list.length) * 100) : 0;
     document.getElementById('checklistHeading').textContent = `${meta.flag} ${state.appLang === 'vi' ? meta.name : meta.en}`;
-    document.getElementById('checkProgressText').textContent = `${done}/${list.length}`;
-    document.getElementById('checkProgressFill').style.width = `${pct}%`;
-
+    updateChecklistProgress(list);
     const groups = [
       { key: 'docs', title: t('groupDocs') },
       { key: 'pay', title: t('groupPay') },
@@ -691,9 +758,9 @@
           <div>
             ${items.map(it => `
               <div class="check-row">
-                <button type="button" class="check-btn ${it.done ? 'done' : ''}" data-tk="${it.id}">${it.done ? '✓' : ''}</button>
-                <span class="check-label ${it.done ? 'done' : ''}" data-tk="${it.id}">${escapeHtml(it.text)}</span>
-                ${it.custom ? `<button type="button" class="del-btn" data-dk="${it.id}">×</button>` : ''}
+                <button type="button" class="check-btn ${it.done ? 'done' : ''}" data-tk="${escapeHtml(it.id)}">${it.done ? '✓' : ''}</button>
+                <span class="check-label ${it.done ? 'done' : ''}" data-tk="${escapeHtml(it.id)}">${escapeHtml(it.text)}</span>
+                ${it.custom ? `<button type="button" class="del-btn" data-dk="${escapeHtml(it.id)}">×</button>` : ''}
               </div>
             `).join('')}
           </div>
@@ -704,23 +771,45 @@
         </div>
       `;
     }).join('');
-
-    container.querySelectorAll('[data-tk]').forEach(el => el.addEventListener('click', () => {
-      const it = list.find(x => x.id === el.dataset.tk);
-      if (it) { it.done = !it.done; saveState(); renderChecklist(); }
-    }));
-    container.querySelectorAll('[data-dk]').forEach(el => el.addEventListener('click', () => {
-      state.checklistsByCountry[destId] = list.filter(x => x.id !== el.dataset.dk);
-      saveState(); renderChecklist();
-    }));
-    container.querySelectorAll('[data-ag]').forEach(btn => btn.addEventListener('click', () => {
-      const inp = document.getElementById(`addT-${btn.dataset.ai}`);
-      const txt = (inp.value || '').trim();
-      if (!txt) return;
-      list.push({ id: 'u_' + Date.now(), g: btn.dataset.ag, text: txt, done: false, custom: true });
-      saveState(); renderChecklist();
-    }));
   }
+
+  function updateChecklistProgress(list) {
+    const done = list.filter(i => i.done).length;
+    document.getElementById('checkProgressText').textContent = `${done}/${list.length}`;
+    document.getElementById('checkProgressFill').style.transform = `scaleX(${list.length ? done/list.length : 0})`;
+  }
+
+  document.getElementById('checklistContainer').addEventListener('click', e => {
+    const btn = e.target.closest('[data-tk],[data-dk],[data-ag]');
+    if (!btn) return;
+    const destId = state.trip.destId || '156';
+    const list = getChecklistForCountry(destId);
+    const {tk,dk,ag,ai} = btn.dataset;
+    if (tk) {
+      const it = list.find(x => x.id === tk);
+      if (!it) return;
+      it.done = !it.done;
+      saveState();
+      const row = btn.closest('.check-row');
+      const checkbox = row.querySelector('.check-btn');
+      checkbox.classList.toggle('done',it.done);
+      checkbox.textContent = it.done ? '✓' : '';
+      row.querySelector('.check-label').classList.toggle('done',it.done);
+      const group = list.filter(x => x.g === it.g);
+      btn.closest('.checklist-group').querySelector('.section-meta').textContent =
+        `${group.filter(x=>x.done).length}/${group.length}`;
+      updateChecklistProgress(list);
+      return;
+    }
+    if (dk) {
+      state.checklistsByCountry[destId] = list.filter(x => x.id !== dk);
+    } else {
+      const txt = document.getElementById(`addT-${ai}`).value.trim();
+      if (!txt) return;
+      list.push({ id:'u_'+Date.now(), g:ag, text:txt, done:false, custom:true });
+    }
+    saveState(); renderChecklist();
+  });
 
   // ---------------- TAB 4: EXPLORE ----------------
   document.getElementById('btnScratchSoon').addEventListener('click', () => showToast(t('tagSoon')));

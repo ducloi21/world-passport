@@ -1,7 +1,7 @@
 {
   "name": "Hộ Chiếu Số Thế Giới",
   "short_name": "World Passport",
-  "description": "Quả cầu 3D tương tác, tem hộ chiếu nghệ thuật, sổ câu 21 ngôn ngữ và thẻ cứu trợ không mạng.",
+  "description": "Quả cầu 3D tương tác, tem hộ chiếu nghệ thuật, phiên dịch 21 ngôn ngữ và thẻ cứu trợ không mạng.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -10,6 +10,21 @@
   "theme_color": "#0b0f19",
   "lang": "vi",
   "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",

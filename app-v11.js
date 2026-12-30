@@ -43,7 +43,7 @@
     });
   }
 
-  // 2. Nationality selector (Tab Trước bay)
+  // 2. Nationality selector (Tab Hành trang)
   const natSel = document.getElementById('selectNationality');
   if (natSel) {
     natSel.value = state.nationality || 'VN';
@@ -88,11 +88,95 @@
     });
   }
 
+  // Validate before replacing the live passport, even for legacy raw backups.
+  function validateBackup(data) {
+    const check = ok => { if (!ok) throw new Error('INVALID_SCHEMA'); };
+    const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+    const text = x => typeof x === 'string';
+    const safeKey = id => text(id) && !['__proto__','constructor','prototype'].includes(id);
+    const countryKey = id => text(id) && /^(?:\d{3}|pin_(?:SG|HK|MO))$/.test(id);
+    function fields(obj, names) {
+      check(record(obj));
+      for (const name of names) if (name in obj) check(text(obj[name]));
+    }
+    function eachCountry(key, validate) {
+      if (!(key in data)) return;
+      const values = data[key];
+      check(record(values));
+      for (const [id, item] of Object.entries(values)) {
+        check(countryKey(id));
+        validate(item, id);
+      }
+    }
+    function marker(m) {
+      fields(m, ['note']);
+      check(['visited','want','none'].includes(m.status));
+    }
+    check(record(data) && record(data.countries));
+    fields(data, ['appLang','activeTab','travelerName','nationality','storyFooter','activeLang']);
+    for (const prop of ['watermarkOn','onboarded','tourDone','includeAppLink']) {
+      if (prop in data) check(typeof data[prop] === 'boolean');
+    }
+    if ('appLang' in data) check(Object.prototype.hasOwnProperty.call(I18N,data.appLang));
+    if ('activeLang' in data) check(Object.prototype.hasOwnProperty.call(LANG_BY_ID,data.activeLang));
+    if ('activeTab' in data) check(['map','phrases','prep','explore'].includes(data.activeTab));
+    if ('nationality' in data) check(/^(?:[A-Z]{2}|OTHER)$/.test(data.nationality));
+    if ('savedPhrases' in data) check(Array.isArray(data.savedPhrases) && data.savedPhrases.every(text));
+    if ('trip' in data) {
+      fields(data.trip, ['destId','departDate','passportExp']);
+      if ('destId' in data.trip) check(countryKey(data.trip.destId));
+    }
+    if (data.timeCapsule != null) {
+      fields(data.timeCapsule, ['text','openDate']);
+      check(text(data.timeCapsule.text));
+    }
+    eachCountry('countries', c => {
+      marker(c);
+      if ('regions' in c) {
+        check(record(c.regions));
+        for (const [id, region] of Object.entries(c.regions)) { check(safeKey(id)); marker(region); }
+      }
+      if ('customRegions' in c) {
+        check(Array.isArray(c.customRegions));
+        for (const region of c.customRegions) check(record(region) && safeKey(region.id) && text(region.name));
+      }
+    });
+    eachCountry('visitedDates', (value, id) => {
+      const normalized = normalizeVisitDate(value);
+      check(normalized !== null);
+      data.visitedDates[id] = normalized;
+    });
+    eachCountry('rescueByCountry', item => fields(item, ['hotel','localAddr','phone']));
+    eachCountry('stampMemories', item => {
+      fields(item, ['note','photo']);
+      if (item.photo) {
+        check(/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(item.photo));
+        // Validate the base64 as well as the image header, without fetching a URL.
+        const start = item.photo.indexOf(',') + 1;
+        check((item.photo.length - start) % 4 === 0);
+        const prefix = atob(item.photo.slice(start, start + 16));
+        check(prefix.startsWith('\xff\xd8\xff') || prefix.startsWith('\x89PNG\r\n\x1a\n') ||
+          /^GIF8[79]a/.test(prefix) || (prefix.startsWith('RIFF') && prefix.slice(8,12) === 'WEBP'));
+      }
+    });
+    eachCountry('checklistsByCountry', list => {
+      check(Array.isArray(list));
+      for (const item of list) {
+        check(record(item) && text(item.id) && /^[\w-]+$/.test(item.id) && ['docs','pay','bag'].includes(item.g));
+        check(text(item.text) && typeof item.done === 'boolean' && (!('custom' in item) || typeof item.custom === 'boolean'));
+      }
+    });
+  }
+
   if (inputImportBackup) {
     inputImportBackup.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
+      reader.onerror = () => {
+        showToast('Không đọc được tệp sao lưu.');
+        inputImportBackup.value = '';
+      };
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result || ''));
@@ -100,10 +184,8 @@
             ? parsed.data
             : (parsed && typeof parsed === 'object' && parsed.countries && typeof parsed.countries === 'object' ? parsed : null);
 
-          if (!candidate || typeof candidate !== 'object') {
-            throw new Error('INVALID_SCHEMA');
-          }
-
+          validateBackup(candidate);
+          const previous = state;
           state = {
             appLang: candidate.appLang || 'vi',
             activeTab: candidate.activeTab || 'map',
@@ -111,6 +193,7 @@
             travelerName: candidate.travelerName || 'Traveler',
             nationality: candidate.nationality || 'VN',
             onboarded: true,
+            tourDone: previous.tourDone || candidate.tourDone === true,
             includeAppLink: typeof candidate.includeAppLink === 'boolean' ? candidate.includeAppLink : false,
             storyFooter: typeof candidate.storyFooter === 'string' && candidate.storyFooter.trim()
               ? candidate.storyFooter.trim()
@@ -131,16 +214,17 @@
               ? candidate.checklistsByCountry
               : {}
           };
-          saveState();
+          if (!saveState()) {
+            state = previous;
+            return;
+          }
           if (natSel) natSel.value = state.nationality;
-          if (typeof applyI18n === 'function') applyI18n();
-          if (typeof renderHeroStatsAndRanks === 'function') renderHeroStatsAndRanks();
-          if (typeof renderCountryGrid === 'function') renderCountryGrid();
-          if (typeof renderTripStatus === 'function') renderTripStatus();
-          if (typeof renderChecklist === 'function') renderChecklist();
-          if (typeof renderRescueCard === 'function') renderRescueCard();
-          if (typeof renderTimeCapsule === 'function') renderTimeCapsule();
-          if (typeof drawGlobe === 'function') drawGlobe();
+          stopTimelapse();
+          globeTimelapseYear = null;
+          document.getElementById('tlActiveBanner').classList.remove('show');
+          updateTimelapseUI();
+          applyI18n();
+          switchTab(state.activeTab);
           const nCount = Object.values(state.countries).filter((c) => c && c.status === 'visited').length;
           showToast(`Khôi phục thành công (${nCount} quốc gia đã đi)`);
         } catch (err) {
@@ -198,7 +282,9 @@
   }
 
   function finishOnboarding(skipped) {
+    const firstTour = tour && !state.tourDone;
     state.onboarded = true;
+    if (firstTour) state.tourDone = true;
     if (!skipped && onbSelected.size > 0) {
       const yr = String(new Date().getFullYear());
       onbSelected.forEach((cid) => {
@@ -207,14 +293,16 @@
         } else {
           state.countries[cid].status = 'visited';
         }
-        if (!state.visitedDates[cid]) state.visitedDates[cid] = { year: yr, month: '' };
+        state.visitedDates[cid] = normalizeVisitDate(state.visitedDates[cid]) || yr;
       });
     }
     saveState();
     if (onbModal) onbModal.classList.remove('open');
+    updateTimelapseUI();
     if (typeof renderHeroStatsAndRanks === 'function') renderHeroStatsAndRanks();
     if (typeof renderCountryGrid === 'function') renderCountryGrid();
-    if (typeof drawGlobe === 'function') drawGlobe();
+    scheduleGlobeDraw();
+    if (firstTour) startTour();
 
     if (!skipped && onbSelected.size > 0) {
       const rankEl = document.getElementById('heroRankTitle');
@@ -232,6 +320,126 @@
     onbModal.classList.add('open');
   }
 
+  // First-use tour. Reuse the actual controls, with one cutout and one tooltip.
+  const tour = document.getElementById('passportTour');
+  const replay = document.getElementById('tourReplay');
+  const tip = document.getElementById('tourTip');
+  const ring = document.getElementById('tourSpot');
+  const next = document.getElementById('tourNext');
+  const skip = document.getElementById('tourSkip');
+  const steps = [
+    ['#globeCanvas', 'Quả cầu 3D', 'Kéo để xoay, chụm 2 ngón phóng to, chạm vào quốc gia để đánh dấu Đã đi hoặc Muốn đi.'],
+    ['#btnOpenShareHub', 'Xuất & Chia sẻ', 'Tạo ảnh Story 9:16, Trang tem hộ chiếu, Hóa đơn ký ức và Duel Card ngay tại đây.'],
+    ['.nav-btn[data-tab="phrases"]', 'Phiên dịch', 'Mở nhanh câu thoại du lịch có phát âm, dùng được cả khi không có mạng.'],
+    ['.nav-btn[data-tab="prep"]', 'Hành trang', 'Xem lưu ý nhập cảnh, checklist và lưu Thẻ cứu trợ trước khi bay.']
+  ];
+  let step = 0, origin, layoutFrame;
+  const viewport = window.visualViewport;
+
+  function targetAt(i) {
+    if (!steps[i] || (i === 0 && !globeCanvas)) return null;
+    const el = document.querySelector(steps[i][0]);
+    if (!el || !el.offsetWidth || !el.offsetHeight) return null;
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+    const style = getComputedStyle(el);
+    return style.visibility === 'visible' && style.opacity !== '0' ? el : null;
+  }
+
+  function placeTour() {
+    const el = targetAt(step);
+    if (!el) return showStep(step + 1);
+    // visualViewport accounts for browser chrome and the soft keyboard.
+    const safe = document.getElementById('tourBounds').getBoundingClientRect();
+    const left = Math.max(safe.left, (viewport?.offsetLeft || 0) + 12);
+    const right = Math.min(safe.right, viewport ? viewport.offsetLeft + viewport.width - 12 : safe.right);
+    const top = Math.max(safe.top, (viewport?.offsetTop || 0) + 12);
+    const nav = document.querySelector('.bottom-nav')?.getBoundingClientRect();
+    const bottom = Math.min(safe.bottom, nav?.height ? nav.top - 12 : safe.bottom,
+      viewport ? viewport.offsetTop + viewport.height - 12 : safe.bottom);
+    tip.style.maxWidth = (right - left) + 'px';
+    tip.style.maxHeight = Math.max(0, bottom - top) + 'px';
+    const h = tip.offsetHeight;
+    const isNav = step >= 2;
+    let rect = el.getBoundingClientRect();
+    const zoneEnd = bottom - h - 16;
+    if (!isNav) {
+      // Keep the highlighted part above the card, clear of the sticky header.
+      const head = (document.querySelector('.app-header')?.offsetHeight || 0) + 8;
+      const center = (Math.min(Math.max(head, top), zoneEnd) + zoneEnd) / 2;
+      window.scrollBy(0, Math.round(rect.top + rect.height / 2 - center));
+      rect = el.getBoundingClientRect();
+    }
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const radius = Math.min(rect.width, rect.height) * Math.min(0.5, 0.43 * globeScale);
+    const halfW = step === 0 ? radius + 5 : rect.width / 2 + 4;
+    const halfH = step === 0 ? radius + 5 : rect.height / 2 + 4;
+    const y1 = Math.max(top, cy - halfH);
+    const y2 = Math.min(isNav ? innerHeight : zoneEnd, cy + halfH);
+    if (y2 <= y1) return showStep(step + 1);
+    Object.assign(ring.style, {
+      left: (cx - halfW) + 'px', top: y1 + 'px', width: (halfW * 2) + 'px',
+      height: (y2 - y1) + 'px', borderRadius: step === 0 && y2 - y1 >= 2 * halfH - 1 ? '50%' : '14px'
+    });
+    tip.style.left = Math.max(left, Math.min(cx - tip.offsetWidth / 2, right - tip.offsetWidth)) + 'px';
+    tip.style.top = Math.max(top, Math.min(bottom - h, isNav ? y1 - h - 14 : y2 + 16)) + 'px';
+  }
+
+  function queueLayout() {
+    if (layoutFrame || tour.hidden) return;
+    layoutFrame = requestAnimationFrame(() => { layoutFrame = null; placeTour(); });
+  }
+
+  function showStep(i) {
+    while (i < steps.length && !targetAt(i)) i++;
+    if (i === steps.length) return endTour();
+    step = i;
+    document.getElementById('tourTitle').textContent = steps[i][1];
+    document.getElementById('tourCount').textContent = (i + 1) + ' / ' + steps.length;
+    document.getElementById('tourText').textContent = steps[i][2];
+    next.textContent = steps.some((_, n) => n > i && targetAt(n)) ? 'Tiếp' : 'Bắt đầu khám phá';
+    tip.scrollTop = 0;
+    placeTour();
+    if (!tour.hidden) next.focus({ preventScroll: true });
+  }
+
+  function startTour() {
+    if (!tour || !tour.hidden || !next || !skip) return;
+    origin = { tab: state.activeTab, y: window.scrollY };
+    if (state.activeTab !== 'map') switchTab('map');
+    document.documentElement.classList.add('tour-active');
+    tour.hidden = false;
+    window.addEventListener('resize', queueLayout);
+    viewport?.addEventListener('resize', queueLayout);
+    viewport?.addEventListener('scroll', queueLayout);
+    showStep(0);
+  }
+
+  function endTour() {
+    tour.hidden = true;
+    document.documentElement.classList.remove('tour-active');
+    window.removeEventListener('resize', queueLayout);
+    viewport?.removeEventListener('resize', queueLayout);
+    viewport?.removeEventListener('scroll', queueLayout);
+    cancelAnimationFrame(layoutFrame);
+    layoutFrame = null;
+    if (origin.tab !== state.activeTab) switchTab(origin.tab);
+    replay?.focus({ preventScroll: true });
+    window.scrollTo(0, origin.y);
+  }
+
+  replay?.addEventListener('click', startTour);
+  skip?.addEventListener('click', endTour);
+  next?.addEventListener('click', () => showStep(step + 1));
+  tour?.addEventListener('keydown', e => {
+    if (e.key === 'Escape') endTour();
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      (document.activeElement === next ? skip : next).focus();
+    }
+  });
+
+
   // 5. Unified 1-door "Xuất & Chia sẻ" Share Hub + Optional App Link/QR footer
   const shareHubModal = document.getElementById('shareHubModal');
   const shareHubImg = document.getElementById('shareHubPreviewImg');
@@ -246,6 +454,14 @@
 
   let activeShareTab = 'story';
   let activeShareDataUrl = '';
+  let shareGeneration = 0;
+
+  function pngBlob(dataUrl) {
+    const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], {type:'image/png'});
+  }
   let activeShareFilename = 'world-passport-story-9x16.png';
 
   function drawDeterministicMiniMatrix(ctx, x, y, size, seedStr) {
@@ -294,7 +510,7 @@
       ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 18);
+      roundRect(ctx, bx, by, bw, bh, 18);
       ctx.fill();
       ctx.stroke();
 
@@ -316,6 +532,7 @@
   }
 
   function refreshShareHubTab(tab) {
+    const generation = ++shareGeneration;
     activeShareTab = tab;
     document.querySelectorAll('.share-tab-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.shareTab === tab);
@@ -365,7 +582,11 @@
       return;
     }
 
+    activeShareDataUrl = '';
+    shareHubDownload.style.display = 'none';
+    if (shareHubShareBtn) shareHubShareBtn.disabled = true;
     applyAppLinkFooter(rawUrl, (finalUrl) => {
+      if (generation !== shareGeneration) return;
       activeShareDataUrl = finalUrl;
       shareHubEmpty.style.display = 'none';
       shareHubImg.style.display = 'block';
@@ -422,10 +643,10 @@
     shareHubShareBtn.addEventListener('click', async () => {
       if (!activeShareDataUrl) return;
       try {
-        const res = await fetch(activeShareDataUrl);
-        const blob = await res.blob();
+        // Keep transient user activation on WebKit: do not await before share().
+        const blob = pngBlob(activeShareDataUrl);
         const file = new File([blob], activeShareFilename, { type: 'image/png' });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
           await navigator.share({
             files: [file],
             title: 'Hộ Chiếu Số Thế Giới',
@@ -434,7 +655,7 @@
           return;
         }
       } catch (e) {
-        if (e && e.name === 'AbortError') return;
+        if (e?.name === 'AbortError' || e?.code === 20) return;
       }
       // Fallback: download PNG
       const a = document.createElement('a');

@@ -1,0 +1,20 @@
+{
+  "name": "Hộ Chiếu Số Thế Giới",
+  "short_name": "World Passport",
+  "description": "Quả cầu 3D tương tác, tem hộ chiếu nghệ thuật, sổ câu 21 ngôn ngữ và thẻ cứu trợ không mạng.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

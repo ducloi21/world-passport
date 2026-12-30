@@ -166,6 +166,7 @@
     const meta = getCountryMeta(activeCountryId);
     const target = meta.lang && LANG_BY_ID[meta.lang] ? meta.lang : 'en';
     closeCountryModal();
+    phraseQuery = document.getElementById('phraseSearch').value = '';
     state.activeLang = target;
     currentPhraseCat = 'all';
     saveState();
@@ -589,15 +590,32 @@
   document.getElementById('langBar').addEventListener('click', e => {
     const btn = e.target.closest('.lang-pill');
     if (!btn) return;
+    phraseQuery = document.getElementById('phraseSearch').value = '';
     state.activeLang = btn.dataset.lang; currentPhraseCat = 'all'; saveState();
     renderLangBar(); renderPhraseCats(); renderPhrases();
   });
 
+  const phraseCards = new Map();
+  const pageSize = 24;
+  let phraseLimit = pageSize;
+  let phraseFilter = '';
+  let activePack = null;
+  function currentPhrases() {
+    const lang = state.activeLang;
+    if (lang !== activePack?.lang) {
+      const items = PHRASES.filter(p => p.lang === lang).concat(typeof travelPhrases === 'function' ? travelPhrases(lang) : []);
+      activePack = {lang, items, byId: new Map(items.map(p => [p.id, p]))};
+      phraseCards.clear();
+    }
+    return activePack.items;
+  }
+
   function renderPhraseCats() {
-    const catKeys = state.activeLang === 'zh'
-      ? ['all', 'saved', 'border', 'food', 'transit', 'hotel', 'shop', 'pay']
-      : ['all', 'saved', 'greet', 'food', 'pay', 'transit', 'hotel', 'help'].filter(k => ['all','saved'].includes(k) || PHRASES.some(p => p.lang === state.activeLang && p.cat === k));
-    const savedInLang = PHRASES.filter(p => p.lang === state.activeLang && state.savedPhrases.includes(p.id)).length;
+    const items = currentPhrases();
+    const catKeys = ['all', 'saved', 'greet', 'border', 'food', 'transit', 'hotel', 'shop', 'pay', 'help']
+      .filter(key => key === 'all' || key === 'saved' || items.some(p => p.cat === key));
+    const saved = new Set(state.savedPhrases);
+    const savedInLang = items.filter(p => saved.has(p.id)).length;
     document.getElementById('phraseCatRow').innerHTML = catKeys.map(k => {
       const label = PHRASE_CAT_NAMES[k]?.[state.appLang] || PHRASE_CAT_NAMES[k]?.vi || k;
       return `<button type="button" class="pill ${currentPhraseCat === k ? 'active' : ''}" data-pcat="${k}">${escapeHtml(label)}${k === 'saved' ? ` (${savedInLang})` : ''}</button>`;
@@ -650,21 +668,33 @@
     } catch (e) { showToast(noVoiceMsg); }
   }
 
-  const phraseCards = new Map();
+  const morePhrases = document.getElementById('morePhrases');
+  morePhrases.addEventListener('click', () => {
+    phraseLimit += pageSize;
+    renderPhrases();
+  });
   function renderPhrases() {
     const q = norm(phraseQuery);
-    const list = PHRASES.filter(p => {
-      if (p.lang !== state.activeLang) return false;
-      if (currentPhraseCat === 'saved' && !state.savedPhrases.includes(p.id)) return false;
+    const filter = [state.activeLang, currentPhraseCat, q].join(':');
+    if (filter !== phraseFilter) {
+      phraseFilter = filter;
+      phraseLimit = pageSize;
+    }
+    const saved = new Set(state.savedPhrases);
+    const list = currentPhrases().filter(p => {
+      if (currentPhraseCat === 'saved' && !saved.has(p.id)) return false;
       if (!['all','saved'].includes(currentPhraseCat) && p.cat !== currentPhraseCat) return false;
       if (!q) return true;
-      return (norm(`${p.vi} ${p.py} ${p.hint} ${p.kw}`) + ' ' + p.native.toLowerCase()).includes(q);
+      if (!p.search) p.search = norm(`${p.vi} ${p.py} ${p.hint} ${p.kw} ${p.native}`);
+      return p.search.includes(q);
     });
     const container = document.getElementById('phraseList');
+    morePhrases.hidden = list.length <= phraseLimit;
+    morePhrases.textContent = (state.appLang === 'vi' ? 'Xem thêm' : 'Show more') + ` · ${Math.min(phraseLimit, list.length)}/${list.length}`;
     if (!list.length) { container.innerHTML = `<div class="empty-state">—</div>`; return; }
-    const rows = list.map(p => {
+    const rows = list.slice(0, phraseLimit).map(p => {
       const catLbl = PHRASE_CAT_NAMES[p.cat]?.[state.appLang] || PHRASE_CAT_NAMES[p.cat]?.vi || p.cat;
-      const isSaved = state.savedPhrases.includes(p.id);
+      const isSaved = saved.has(p.id);
       const key = [state.appLang, isSaved].join(':');
       const old = phraseCards.get(p.id);
       if (old?.key === key) return old.card;
@@ -698,7 +728,7 @@
       saveState(); renderPhraseCats(); renderPhrases();
       return;
     }
-    const p = PHRASES.find(x => x.id === (speakId || showId));
+    const p = activePack.byId.get(speakId || showId);
     if (!p) return;
     if (speakId) speakText(p.native, p.lang);
     else {
@@ -708,6 +738,7 @@
       document.getElementById('showcardPinyin').textContent = p.py;
       document.getElementById('showcardVi').textContent = p.vi;
       document.getElementById('showcardOverlay').classList.add('open');
+      document.querySelector('#showcardOverlay .showcard-body').scrollTop = 0;
     }
   });
   document.getElementById('showcardClose').addEventListener('click', () => { document.getElementById('showcardOverlay').classList.remove('open'); currentShowcardPhrase = null; });

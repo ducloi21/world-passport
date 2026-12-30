@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'world-passport-v1.2.0';
+const CACHE_NAME = 'world-passport-v1.2.1';
 
 const APP_SHELL_ASSETS = [
   './index.html',
@@ -13,6 +13,7 @@ const APP_SHELL_ASSETS = [
   './data-i18n.js',
   './data-phrases.js',
   './data-phrases-ext.js',
+  './data-phrases-travel.js',
   './data-regions.js',
   './app-core.js',
   './app-modals.js',

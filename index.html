@@ -50,7 +50,7 @@
   </header>
 
   <aside id="webviewNotice" class="storage-note" hidden>
-    Mở trang này trong Safari hoặc Chrome để lưu hành trình ổn định hơn. Trước khi chuyển, vào Khám phá → An toàn dữ liệu để sao lưu JSON.
+    Hãy mở bằng Safari hoặc Chrome để lưu hành trình ổn định hơn. Dữ liệu chỉ lưu trong trình duyệt đang dùng.
     <button type="button" id="closeWebviewNotice" aria-label="Đóng nhắc nhở">×</button>
   </aside>
   <main>
@@ -222,6 +222,7 @@
 
       <div class="filter-row" id="phraseCatRow"></div>
       <div class="phrase-list" id="phraseList"></div>
+      <button type="button" id="morePhrases" class="btn btn-outline-gold btn-full" hidden></button>
     </section>
 
     <!-- TAB 3: HÀNH TRANG (Checklist cá nhân hóa theo nước) -->
@@ -380,7 +381,7 @@
         </div>
       </div>
 
-      <details class="backup-card" id="backupDetails">
+      <details hidden class="backup-card" id="backupDetails">
         <summary class="eyebrow">An toàn dữ liệu</summary>
         <h2 class="eco-title" style="color:var(--gold-light); margin-bottom:6px;">Sao lưu &amp; Khôi phục (.json)</h2>
         <p class="eco-desc">Toàn bộ quốc gia đã đi, tem, kỷ niệm và checklist được lưu trên thiết bị này. Bạn có thể xuất file <code>.json</code> để sao lưu hoặc chuyển sang máy khác.</p>
@@ -774,7 +775,7 @@
     <button type="button" class="showcard-close" id="showcardClose">×</button>
   </div>
   <div class="showcard-body">
-    <div class="showcard-zh" id="showcardZh"></div>
+    <div class="showcard-zh" id="showcardZh" dir="auto"></div>
     <div class="showcard-pinyin" id="showcardPinyin"></div>
     <div class="showcard-vi" id="showcardVi"></div>
   </div>
@@ -803,6 +804,7 @@
 <script src="data-i18n.js"></script>
 <script src="data-phrases.js"></script>
 <script src="data-phrases-ext.js"></script>
+<script src="data-phrases-travel.js"></script>
 <script src="data-regions.js"></script>
 <script src="app-core.js"></script>
 <script src="app-modals.js"></script>
@@ -810,9 +812,9 @@
 <script src="app-v5.js"></script>
 <script src="app-v11.js"></script>
 <script>
-  // v1.1.2 may return old scripts with the new HTML until the new worker takes over.
+  // A previous worker may return old scripts with the new HTML until the new worker takes over.
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller &&
-      (typeof getTimelapseYears !== 'function' || typeof renderVoiceNote !== 'function' ||
+      (typeof travelPhrases !== 'function' || typeof currentPhrases !== 'function' || typeof getTimelapseYears !== 'function' || typeof renderVoiceNote !== 'function' ||
        typeof datePicker !== 'function')) {
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
   }

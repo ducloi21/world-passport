@@ -727,3 +727,12 @@ html.tour-active .app-header { position: relative; }
 }
 #subregionModal .modal-sheet { overflow-y:auto; }
 #onboardingModal .modal-head, #onboardingModal .story-actions-row { flex-shrink:0; }
+
+#morePhrases { margin-top: 12px; }
+#morePhrases[hidden], #backupDetails[hidden], .phrase-hint:empty, .phrase-pinyin:empty { display: none; }
+.phrase-native, .showcard-zh { overflow-wrap: anywhere; }
+.showcard-body { min-height: 0; width: 100%; overflow-y: auto; justify-content: flex-start; }
+.showcard-body > * { flex-shrink: 0; max-width: 100%; overflow-wrap: anywhere; }
+.showcard-zh { margin-top: auto; }
+.showcard-pinyin:empty { display: none; }
+.showcard-vi { margin-bottom: auto; }

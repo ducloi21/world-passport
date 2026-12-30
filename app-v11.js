@@ -518,26 +518,48 @@
   }
   let activeShareFilename = 'world-passport-story-9x16.png';
 
-  function drawDeterministicMiniMatrix(ctx, x, y, size, seedStr) {
-    const cells = 7;
-    const step = size / cells;
-    let h = 2166136261;
-    for (let i = 0; i < seedStr.length; i++) {
-      h ^= seedStr.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    ctx.fillStyle = '#0b0f19';
-    ctx.fillRect(x, y, size, size);
-    ctx.fillStyle = '#f3d98b';
-    for (let r = 0; r < cells; r++) {
-      for (let c = 0; c < cells; c++) {
-        const isCorner = (r < 2 && c < 2) || (r < 2 && c >= cells - 2) || (r >= cells - 2 && c < 2);
-        const bit = ((h >>> ((r * cells + c) % 31)) & 1) === 1;
-        if (isCorner || bit) {
-          ctx.fillRect(x + c * step + 1, y + r * step + 1, step - 2, step - 2);
-        }
+  // QR for APP_PUBLIC_URL, version 3-M. Preserve a four-module quiet zone.
+  const appCode = [
+    "11111110000100101011101111111",
+    "10000010010001011110101000001",
+    "10111010101000100010101011101",
+    "10111010110101111110101011101",
+    "10111010111000101111101011101",
+    "10000010111100011100001000001",
+    "11111110101010101010101111111",
+    "00000000100000010010000000000",
+    "10111110010001110101001111100",
+    "11011100010001001111111110001",
+    "01011110110011110010001010000",
+    "01111100111110110000101101010",
+    "10100011110111111100100001100",
+    "11110000110010101111111110001",
+    "00001011011101011100111101100",
+    "01110001010000011000000010010",
+    "00111111100111100111010001100",
+    "11100100010010100111101110101",
+    "10111010010110110100110110100",
+    "10000100010100011001111110010",
+    "10011010101101010100111110111",
+    "00000000110111001000100011111",
+    "11111110010111110101101011100",
+    "10000010100000111001100010011",
+    "10111010111110000100111110111",
+    "10111010100100001110110101111",
+    "10111010110101110101101111110",
+    "10000010011111100000110011010",
+    "11111110111001011100000110100"
+  ];
+  function drawAppCode(ctx, x, y) {
+    const scale = 4;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x, y, 148, 148);
+    ctx.fillStyle = '#07101c';
+    appCode.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        if (row[i] === '1') ctx.fillRect(x + (i + 4) * scale, y + (j + 4) * scale, scale, scale);
       }
-    }
+    });
   }
 
   function applyAppLinkFooter(sourceDataUrl, cb) {
@@ -551,34 +573,34 @@
       c.width = img.width;
       c.height = img.height;
       const ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0);
+      // Reserve an independent band. No part of the original frame is overwritten.
+      const footerH = 184, gap = 24;
+      const available = c.height - footerH - 2 * gap;
+      const width = Math.round(img.width * available / img.height);
+      ctx.fillStyle = '#0b0f19';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, (c.width - width) / 2, 0, width, available);
 
-      // Subtle neutral badge at bottom (never Zalo/phone)
-      const bw = Math.min(c.width - 120, 620);
-      const bh = 74;
-      const bx = (c.width - bw) / 2;
-      const by = c.height - 96;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(11, 15, 25, 0.9)';
+      const w = 788, x = (c.width - w) / 2, y = available + gap;
+      ctx.fillStyle = '#141c2f';
       ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      roundRect(ctx, bx, by, bw, bh, 18);
+      roundRect(ctx, x, y, w, footerH, 24);
       ctx.fill();
       ctx.stroke();
+      drawAppCode(ctx, x + 18, y + 18);
 
-      drawDeterministicMiniMatrix(ctx, bx + 14, by + 11, 52, APP_PUBLIC_URL);
-
+      const tx = x + 196, maxW = w - 222;
       ctx.fillStyle = '#f3d98b';
-      ctx.font = '700 21px -apple-system, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('WORLD PASSPORT · MỞ BẢN ĐỒ 3D', bx + 80, by + 33);
+      ctx.font = '700 30px -apple-system, sans-serif';
+      ctx.fillText('WORLD PASSPORT', tx, y + 56, maxW);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 26px -apple-system, sans-serif';
+      ctx.fillText('Quét mã để mở bản đồ 3D', tx, y + 100, maxW);
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '600 18px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText('ducloi21.github.io/world-passport', bx + 80, by + 58);
-      ctx.restore();
-
+      ctx.font = '500 23px ui-monospace, monospace';
+      ctx.fillText(APP_PUBLIC_URL.replace(/^https:\/\//, '').replace(/\/$/, ''), tx, y + 142, maxW);
       cb(c.toDataURL('image/png'));
     };
     img.onerror = () => cb(sourceDataUrl);

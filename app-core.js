@@ -148,8 +148,8 @@
       if (now - lastStorageWarning >= 8000) {
         lastStorageWarning = now;
         const msg = full
-          ? 'Chưa lưu được. Bộ nhớ trình duyệt đã đầy hoặc bị giới hạn (khoảng 5 MB). Hãy sao lưu JSON rồi giảm bớt ảnh.'
-          : 'Chưa lưu được. Trình duyệt chặn lưu trữ. Hãy sao lưu JSON và mở bằng Safari hoặc Chrome ngoài tab ẩn danh hay WebView.';
+          ? 'Chưa lưu được. Bộ nhớ trình duyệt đã đầy hoặc bị giới hạn (khoảng 5 MB). Hãy giải phóng dung lượng hoặc giảm bớt ảnh trước khi thử lại.'
+          : 'Chưa lưu được. Trình duyệt chặn lưu trữ. Hãy mở bằng Safari hoặc Chrome ngoài tab ẩn danh hay WebView.';
         console.warn('[World Passport] ' + msg, err.name);
         showToast(msg, 6000);
         storageWarningUntil = now + 6000;

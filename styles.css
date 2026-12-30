@@ -68,7 +68,7 @@
   .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 
   .brand-emblem {
-    width: 36px; height: 36px; border-radius: 10px;
+    width: 36px; height: 36px; border-radius: 50%; padding: 0; cursor: pointer;
     background: linear-gradient(135deg, rgba(212, 175, 55, 0.25), rgba(243, 217, 139, 0.06));
     border: 1px solid var(--border-gold);
     display: grid; place-items: center; flex-shrink: 0; color: var(--gold-light);
@@ -78,11 +78,6 @@
     font-family: var(--font-serif); font-size: 15px; font-weight: 700;
     color: var(--gold-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .brand-sub {
-    font-size: 10.5px; color: var(--text-muted); letter-spacing: 0.4px;
-    text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-
   .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
   .app-lang-select {
@@ -521,7 +516,7 @@
   /* Visit date row inside Country modal */
   .visit-date-wrap { display: none; margin-bottom: 12px; background: rgba(212,175,55,0.08); border: 1px solid rgba(212,175,55,0.28); border-radius: 12px; padding: 9px 11px; }
   .visit-date-wrap.show { display: block; }
-  .visit-date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+  .visit-date-grid { display: grid; grid-template-columns: 1fr 1.2fr 1.15fr; gap: 8px; margin-top: 6px; }
   .visit-date-grid select { width: 100%; background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 
   /* Duel Card UI */
@@ -647,11 +642,9 @@
 #shareHubModal .story-preview-img { max-height: 46vh; }
 
 /* First-use spotlight. A single shadow dims the page without a blur layer. */
-#tourReplay { position: relative; padding: 0; cursor: pointer; }
-#tourReplay span {
-  position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px;
-  border: 2px solid var(--bg); border-radius: 50%; background: var(--gold-light);
-  color: #171306; font: 800 12px/14px var(--font);
+#tourReplay {
+  border: 1px solid var(--border-gold); background: var(--gold-soft); color: var(--gold-light);
+  font-weight: 800; font-size: 15px; border-radius: 50%; width: 30px; height: 30px; padding: 0; cursor: pointer;
 }
 html.tour-active { overflow: hidden; scroll-behavior: auto; }
 html.tour-active .app-header { position: relative; }
@@ -680,3 +673,57 @@ html.tour-active .app-header { position: relative; }
   #tourTip { padding: 10px 12px; font-size: 13px; width: 420px; }
   #tourText { margin: 3px 0 8px; }
 }
+
+/* Compact controls for the map, visit history and backup. */
+.passport-actions-sub[hidden], #btnOpenReceipt[hidden], .storage-note[hidden] { display: none; }
+.share-entry { position:relative; z-index:1; margin-top:8px; }
+#btnOpenShareHub { width:100%; }
+.brand-emblem:focus-visible, .brand-emblem:hover { outline:2px solid var(--gold); outline-offset:2px; }
+.backup-card summary { display:list-item; cursor:pointer; margin-bottom:0; }
+.backup-card[open] summary { margin-bottom:12px; }
+.visit-label, .return-heading { font-size:12px; font-weight:700; color:var(--gold-light); }
+.return-heading { display:flex; align-items:center; justify-content:space-between; margin-top:10px; border-top:1px solid var(--border); padding-top:8px; }
+.return-heading button { background:none; color:var(--rose, #ffb5ac); border:0; padding:6px; cursor:pointer; font:inherit; }
+#addReturnVisit { margin-top:10px; width:100%; }
+.visit-date-grid select { padding:9px 4px; }
+.voice-note,.storage-note { font-size:12px; line-height:1.55; border-radius:12px; color:var(--gold-light); background:#282231; padding:10px 12px; border:1px solid var(--border-gold); }
+.voice-note { margin:0 0 12px; }
+.storage-note { margin:8px 12px; }
+.storage-note button { font:inherit; color:inherit; cursor:pointer; background:none; border:1px solid currentColor; border-radius:8px; padding:3px 8px; margin-left:4px; }
+.onb-celebrate { position:relative; overflow:hidden; display:grid; place-content:center; text-align:center; background:radial-gradient(circle at 50% 20%,#30374b,#0b0f19); width:min(420px,92vw); min-height:290px; padding:32px 20px; border:1px solid var(--gold); border-radius:24px; }
+.onb-celebrate strong { font:700 25px var(--font-serif); color:var(--gold-light); margin:10px 0; }
+.onb-celebrate p { font-size:14px; color:var(--text); margin:0; }
+.onb-celebrate i { width:6px; height:11px; position:absolute; top:-14px; pointer-events:none; animation:wp-confetti 1.45s ease-in both; }
+@keyframes wp-confetti { to { transform:translate(var(--drift),345px) rotate(575deg); opacity:.2; } }
+@media(prefers-reduced-motion:reduce){.onb-celebrate i { display:none; }}
+@media(max-width:375px){
+  .app-header { padding-inline:9px; }
+  .brand, .header-inner, .header-actions { gap:5px; }
+  .app-lang-select, .watermark-toggle { padding-inline:6px; }
+  .brand-title { font-size:14px; }
+  .brand-emblem { width:32px; height:32px; }
+  .onb-flag-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  .onb-flag-btn { padding:8px 2px; min-width:0; }
+  #onbDoneBtn { font-size:11.5px; padding-inline:7px; }
+}
+
+.app-header .brand-title { font-size:clamp(12px, 3.8vw, 16px); }
+.app-header .brand { gap:6px; }
+.app-header .app-lang-select { padding-inline:5px; max-width:52px; }
+.app-header .watermark-toggle { padding-inline:8px; }
+@media (max-width:399px) {
+  .app-header { padding-inline:8px; }
+  .app-header .header-inner, .app-header .header-actions, .app-header .brand { gap:4px; }
+  .app-header .brand-emblem { width:30px; height:30px; }
+  .app-header .app-lang-select { padding-inline:2px; max-width:44px; }
+  .app-header .watermark-toggle { padding-inline:5px; }
+  #tourReplay { width:28px; height:28px; }
+}
+@media (max-width:350px) {
+  .app-header { padding-inline:6px; }
+  .app-header .brand-title { font-size:11.5px; }
+  .app-header .watermark-toggle { padding-inline:4px; font-size:10px; }
+  .app-header .app-lang-select { max-width:40px; font-size:10px; }
+}
+#subregionModal .modal-sheet { overflow-y:auto; }
+#onboardingModal .modal-head, #onboardingModal .story-actions-row { flex-shrink:0; }

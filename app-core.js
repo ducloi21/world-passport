@@ -11,7 +11,10 @@
           (month != null && !['string','number'].includes(typeof month))) return null;
       value = String(year) + (month == null || month === '' ? '' : '-' + String(month).padStart(2,'0'));
     }
-    return typeof value === 'string' && /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(value) ? value : null;
+    if (typeof value !== 'string') return null;
+    const parts = /^([1-9]\d{3})(?:-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?)?$/.exec(value);
+    if (!parts || (parts[3] && +parts[3] > new Date(+parts[1], +parts[2], 0).getDate())) return null;
+    return value;
   }
 
   function loadState() {
@@ -217,11 +220,10 @@
     document.getElementById('sampleZaloMsg').textContent = t('sampleZalo');
     document.getElementById('prepNotice').textContent = t('prepNotice');
     renderWelcomeVnCard();
-    initVisitDateSelects();
     renderContinentFilters();
     renderHeroStatsAndRanks();
     renderCountryGrid();
-    const pe = document.querySelector('[data-i18n="phraseEyebrow"]'); if (pe) pe.textContent = t('phraseEyebrow').replace(/\b\d+\b/, String(LANG_LIST.length));
+    const pe = document.querySelector('[data-i18n="phraseEyebrow"]'); if (pe) pe.textContent = t('phraseEyebrow').replace(/\d+/, String(LANG_LIST.length));
     renderLangBar();
     renderPhraseCats();
     renderPhrases();
@@ -238,18 +240,15 @@
     applyI18n();
   });
 
-  // Watermark
+  const webviewNotice = document.getElementById('webviewNotice');
+  webviewNotice.hidden = !/Zalo|FBAN|FBAV|FB_IAB|FBIOS|Facebook|Instagram|TikTok|BytedanceWebview|musical_ly|Aweme|trill\//i.test(navigator.userAgent);
+  document.getElementById('closeWebviewNotice').addEventListener('click', () => { webviewNotice.hidden = true; });
+
   function renderWatermark() {
-    const btn = document.getElementById('watermarkToggleBtn');
-    const bar = document.getElementById('watermarkBar');
-    btn.classList.toggle('active', state.watermarkOn);
-    btn.setAttribute('aria-pressed', state.watermarkOn ? 'true' : 'false');
-    bar.classList.toggle('hidden', !state.watermarkOn);
+    document.getElementById('watermarkBar').classList.toggle('hidden', !state.watermarkOn);
   }
-  document.getElementById('watermarkToggleBtn').addEventListener('click', () => {
-    state.watermarkOn = !state.watermarkOn;
-    saveState(); renderWatermark();
-  });
+  document.getElementById('watermarkToggleBtn').addEventListener('click', () => openStampModal());
+  document.getElementById('homeMapBtn').addEventListener('click', () => switchTab('map'));
 
   // Tabs
   function switchTab(tabId) {
@@ -470,9 +469,7 @@
       let cst = status;
       if (globeTimelapseYear !== null) {
         if (cst === 'visited') {
-          const vd = getVisitDateParsed(cid);
-          const yr = parseInt(vd.year, 10) || CUR_YEAR;
-          if (yr > globeTimelapseYear) cst = 'none';
+          if (!visibleVisits.has(cid)) cst = 'none';
         } else {
           cst = 'none';
         }
@@ -495,7 +492,7 @@
           globeCtx.lineWidth = 0.45;
         }
       } else if (cst === 'visited') {
-        const isPulse = globeTimelapseYear !== null && (parseInt(getVisitDateParsed(cid).year, 10) || CUR_YEAR) === globeTimelapseYear;
+        const isPulse = globeTimelapseYear !== null && pulseVisits.has(cid);
         globeCtx.fillStyle = isPulse ? '#ffe58f' : '#d4af37';
         globeCtx.strokeStyle = isPulse ? '#ffffff' : '#f3d98b';
         globeCtx.lineWidth = isPulse ? 1.5 : 0.9;
@@ -518,9 +515,7 @@
       const phase = (Date.now() % 1100) / 1100;
       worldGeoFeatures.forEach(f => {
         const cid = String(f.id || '').padStart(3, '0');
-        if (state.countries[cid]?.status !== 'visited') return;
-        const yr = parseInt(getVisitDateParsed(cid).year, 10) || CUR_YEAR;
-        if (yr !== globeTimelapseYear) return;
+        if (!pulseVisits.has(cid)) return;
         if (!f._centroid) f._centroid = d3.geoCentroid(f);
         if (!f._centroid || d3.geoDistance(f._centroid, pCenter) >= Math.PI / 2 - 0.05) return;
         const pt = globeProj(f._centroid);
@@ -566,7 +561,7 @@
         if (d3.geoDistance(c, centerGeo) >= Math.PI / 2 - 0.12) continue;
         const pt = globeProj(c);
         if (!pt || pt[0] < 14 || pt[0] > W - 14 || pt[1] < 14 || pt[1] > H - 14) continue;
-        const cst = state.countries[cid]?.status;
+        const cst = globeTimelapseYear === null ? state.countries[cid]?.status : (visibleVisits.has(cid) ? 'visited' : 'none');
         const prio = cst === 'visited' ? 2 : (cst === 'want' ? 1 : 0);
         // Hide very tiny countries until deep zoom unless marked
         if (prio === 0 && f._area < (globeScale >= 2.1 ? 0.0025 : 0.008)) continue;
@@ -609,7 +604,7 @@
       if (!isVisible(c.pin)) return;
       const pt = globeProj(c.pin);
       if (!pt) return;
-      const cst = state.countries[c.id]?.status;
+      const cst = globeTimelapseYear === null ? state.countries[c.id]?.status : (visibleVisits.has(c.id) ? 'visited' : 'none');
       globeCtx.beginPath();
       globeCtx.arc(pt[0], pt[1], 4.2, 0, Math.PI * 2);
       globeCtx.fillStyle = cst === 'visited' ? '#f3d98b' : (cst === 'want' ? '#38bdf8' : '#cbd5e1');
@@ -738,7 +733,7 @@
         const enName = f.properties?.name || ('Country ' + fid);
         const country = {
           id: fid, code: ISO_NUM_TO_A2[fid] || '', name: enName, en: enName, flag: getFlagByNumericId(fid, enName),
-          cont: CONTINENT_BY_ISO[fid] || 'other', lang: 'en', visaType: 'neutral', chk: 'mena_other', groups: []
+          cont: CONTINENT_BY_ISO[fid] || 'other', lang: EXT_COUNTRY_LANG[fid] || 'en', visaType: 'neutral', chk: 'mena_other', groups: []
         };
         countryMetaMap.set(fid, country);
         allCountriesList.push(country);

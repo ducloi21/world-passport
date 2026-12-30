@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<title>Hộ Chiếu Số Thế Giới — Sandara Visa</title>
+<title>Hộ chiếu số thế giới — Sandara Visa</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <link rel="stylesheet" href="styles.css">
@@ -20,16 +20,14 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
-        <button type="button" id="tourReplay" class="brand-emblem" aria-label="Xem lại hướng dẫn" title="Xem lại hướng dẫn">
+        <button type="button" id="homeMapBtn" class="brand-emblem" aria-label="Về bản đồ chính" title="Bản đồ">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
             <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
           </svg>
-          <span aria-hidden="true">?</span>
         </button>
         <div style="min-width:0">
-          <div class="brand-title" data-i18n="appTitle">Hộ Chiếu Số Thế Giới</div>
-          <div class="brand-sub" data-i18n="appSub">Sandara Visa · 3D &amp; Sổ tay</div>
+          <div class="brand-title" data-i18n="appTitle">Hộ chiếu số thế giới</div>
         </div>
       </div>
       <div class="header-actions">
@@ -43,14 +41,18 @@
           <option value="fr">FR</option>
           <option value="es">ES</option>
         </select>
-        <button type="button" id="watermarkToggleBtn" class="watermark-toggle active" aria-pressed="true">
-          <span class="wm-dot"></span>
+        <button type="button" id="watermarkToggleBtn" class="watermark-toggle active" aria-haspopup="dialog" aria-controls="stampModal">
           <span data-i18n="watermarkBtn">Dấu ấn</span>
         </button>
+        <button type="button" id="tourReplay" aria-label="Xem lại hướng dẫn" title="Xem lại hướng dẫn">?</button>
       </div>
     </div>
   </header>
 
+  <aside id="webviewNotice" class="storage-note" hidden>
+    Mở trang này trong Safari hoặc Chrome để lưu hành trình ổn định hơn. Trước khi chuyển, vào Khám phá → An toàn dữ liệu để sao lưu JSON.
+    <button type="button" id="closeWebviewNotice" aria-label="Đóng nhắc nhở">×</button>
+  </aside>
   <main>
     <!-- TAB 1: BẢN ĐỒ 3D -->
         <section id="tab-map" class="tab-panel active" role="tabpanel">
@@ -106,18 +108,18 @@
           </button>
           <button type="button" class="btn btn-ghost" id="btnResetMap" data-i18n="btnReset">Đặt lại</button>
         </div>
-        <div class="passport-actions-sub">
-          <button type="button" class="btn btn-outline-gold" id="btnOpenDuel">
+        <div class="passport-actions-sub" hidden>
+          <button type="button" class="btn btn-outline-gold" id="btnOpenDuel" hidden>
             <span aria-hidden="true">⚔️</span>
             <span data-i18n="btnDuel">So sánh với bạn</span>
           </button>
-          <button type="button" class="btn btn-ghost" id="btnOpenStamps" style="border-color:rgba(212,175,55,0.34); color:var(--gold-light);">
+          <button type="button" class="btn btn-ghost" id="btnOpenStamps" hidden style="border-color:rgba(212,175,55,0.34); color:var(--gold-light);">
             <span aria-hidden="true">🛂</span>
             <span data-i18n="btnStamps">Trang tem hộ chiếu</span>
           </button>
         </div>
-        <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <button type="button" class="btn btn-ghost btn-sm" id="btnOpenReceipt" style="border-color:rgba(243,217,139,0.28); color:var(--gold-light);">
+        <div class="share-entry">
+          <button type="button" hidden class="btn btn-ghost btn-sm" id="btnOpenReceipt" style="border-color:rgba(243,217,139,0.28); color:var(--gold-light);">
             🧾 Hóa đơn ký ức
           </button>
           <button type="button" class="btn btn-outline-gold btn-sm" id="btnOpenShareHub">
@@ -198,10 +200,10 @@
       </div>
     </section>
 
-    <!-- TAB 2: PHIÊN DỊCH (21 ngôn ngữ) -->
+    <!-- TAB 2: PHIÊN DỊCH (50 ngôn ngữ) -->
     <section id="tab-phrases" class="tab-panel" role="tabpanel">
       <div class="passport-card" style="padding:15px 18px; margin-bottom:12px;">
-        <div class="eyebrow" data-i18n="phraseEyebrow">Phiên dịch · 21 ngôn ngữ</div>
+        <div class="eyebrow" data-i18n="phraseEyebrow">Phiên dịch · 50 ngôn ngữ</div>
         <h1 class="passport-heading" style="font-size:18px;" data-i18n="phraseHeading">Chọn ngôn ngữ · Nghe đọc · Giơ màn hình</h1>
       </div>
 
@@ -211,6 +213,7 @@
       </div>
 
       <div class="lang-bar" id="langBar"></div>
+      <p class="voice-note" id="voiceNote" aria-live="polite" hidden></p>
 
       <div class="search-box">
         <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -377,8 +380,8 @@
         </div>
       </div>
 
-      <div class="backup-card">
-        <div class="eyebrow">An toàn dữ liệu (Offline)</div>
+      <details class="backup-card" id="backupDetails">
+        <summary class="eyebrow">An toàn dữ liệu</summary>
         <h2 class="eco-title" style="color:var(--gold-light); margin-bottom:6px;">Sao lưu &amp; Khôi phục (.json)</h2>
         <p class="eco-desc">Toàn bộ quốc gia đã đi, tem, kỷ niệm và checklist được lưu trên thiết bị này. Bạn có thể xuất file <code>.json</code> để sao lưu hoặc chuyển sang máy khác.</p>
         <div class="backup-actions">
@@ -388,7 +391,7 @@
             <input type="file" id="inputImportBackup" accept="application/json,.json">
           </label>
         </div>
-      </div>
+      </details>
 
       <div class="support-card">
         <div class="eyebrow" data-i18n="supportEyebrow">Cần hỏi người thật?</div>
@@ -453,11 +456,10 @@
       </div>
 
       <div class="visit-date-wrap" id="cModalDateWrap">
-        <label style="font-size:11.5px; color:var(--gold-light); font-weight:700;" data-i18n="lblVisitDate">Tháng / năm đã đi (dùng cho Trang tem hộ chiếu)</label>
-        <div class="visit-date-grid">
-          <select id="cModalMonth" aria-label="Month"></select>
-          <select id="cModalYear" aria-label="Year"></select>
-        </div>
+        <div class="visit-label" data-i18n="lblVisitDate">Lần đi đầu tiên</div>
+        <div class="visit-date-grid" id="firstVisit"></div>
+        <div id="returnVisits"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="addReturnVisit">+ Thêm lần quay lại</button>
       </div>
 
       <div id="cModalPhraseBtnWrap" style="margin-bottom:12px; display:none;">
@@ -501,6 +503,10 @@
       <button type="button" class="pick-btn" data-sr-status="visited" data-i18n="lblVisited">Đã đi</button>
       <button type="button" class="pick-btn" data-sr-status="want" data-i18n="lblWant">Muốn đi</button>
       <button type="button" class="pick-btn" data-sr-status="none" data-i18n="lblClear">Bỏ chọn</button>
+    </div>
+    <div class="visit-date-wrap" id="srDateWrap">
+      <div class="visit-label">Ngày đến tỉnh / thành phố</div>
+      <div class="visit-date-grid" id="srVisit"></div>
     </div>
     <div class="field" style="margin-bottom:14px;">
       <label for="srNoteInput" data-i18n="lblQuickNote">Ghi chú nhanh 1 dòng</label>
@@ -662,11 +668,8 @@
     </div>
     <div class="modal-body-scroll">
       <div class="field" style="margin-bottom:10px;">
-        <label style="font-size:11.5px; color:var(--gold-light); font-weight:700;">Tháng / năm chuyến đi</label>
-        <div class="visit-date-grid">
-          <select id="memMonth" aria-label="Month"></select>
-          <select id="memYear" aria-label="Year"></select>
-        </div>
+        <div class="visit-label">Ngày chuyến đi</div>
+        <div class="visit-date-grid" id="memVisit"></div>
       </div>
       <div class="field" style="margin-bottom:8px;">
         <label for="memNoteInput">1–2 dòng kỷ niệm / cảm xúc đáng nhớ</label>
@@ -716,10 +719,10 @@
     <div class="modal-head" style="margin-bottom:8px;">
       <div>
         <div class="eyebrow" style="margin-bottom:2px;">Khởi tạo nhanh 10 giây</div>
-        <h3 style="font-family:var(--font-serif); font-size:19px; margin:0; color:var(--gold-light);">Bạn đã từng đi những nước nào?</h3>
+        <h3 style="font-family:var(--font-serif); font-size:19px; margin:0; color:var(--gold-light);">Bạn đã đi những đâu?</h3>
       </div>
     </div>
-    <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 12px;">Chọn nhanh các quốc gia phổ biến bên dưới để thắp sáng quả cầu 3D và nhận huy hiệu đầu tiên.</p>
+    <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 12px;">Chọn những nơi đã đến. Bạn có thể chỉnh lại năm đi và thêm ngày, tháng trên bản đồ.</p>
     <div class="modal-body-scroll">
       <div class="onb-flag-grid" id="onbFlagGrid"></div>
     </div>
@@ -799,11 +802,20 @@
 
 <script src="data-i18n.js"></script>
 <script src="data-phrases.js"></script>
+<script src="data-phrases-ext.js"></script>
 <script src="data-regions.js"></script>
 <script src="app-core.js"></script>
 <script src="app-modals.js"></script>
 <script src="app-features.js"></script>
 <script src="app-v5.js"></script>
 <script src="app-v11.js"></script>
+<script>
+  // v1.1.2 may return old scripts with the new HTML until the new worker takes over.
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller &&
+      (typeof getTimelapseYears !== 'function' || typeof renderVoiceNote !== 'function' ||
+       typeof datePicker !== 'function')) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+  }
+</script>
 </body>
 </html>

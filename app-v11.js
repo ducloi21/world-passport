@@ -67,7 +67,7 @@
       try {
         const payload = {
           app: 'world-passport',
-          schemaVersion: '1.1',
+          schemaVersion: '1.2',
           exportedAt: new Date().toISOString(),
           data: state
         };
@@ -134,7 +134,18 @@
       marker(c);
       if ('regions' in c) {
         check(record(c.regions));
-        for (const [id, region] of Object.entries(c.regions)) { check(safeKey(id)); marker(region); }
+        for (const [id, region] of Object.entries(c.regions)) {
+          check(safeKey(id));
+          marker(region);
+          if ('date' in region) check(text(region.date) && (!region.date || normalizeVisitDate(region.date)));
+        }
+      }
+      if ('returnVisits' in c) {
+        check(Array.isArray(c.returnVisits));
+        for (const visit of c.returnVisits) {
+          check(record(visit) && text(visit.date) && normalizeVisitDate(visit.date));
+          if ('memory' in visit) validateMemory(visit.memory);
+        }
       }
       if ('customRegions' in c) {
         check(Array.isArray(c.customRegions));
@@ -147,7 +158,7 @@
       data.visitedDates[id] = normalized;
     });
     eachCountry('rescueByCountry', item => fields(item, ['hotel','localAddr','phone']));
-    eachCountry('stampMemories', item => {
+    function validateMemory(item) {
       fields(item, ['note','photo']);
       if (item.photo) {
         check(/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(item.photo));
@@ -158,7 +169,8 @@
         check(prefix.startsWith('\xff\xd8\xff') || prefix.startsWith('\x89PNG\r\n\x1a\n') ||
           /^GIF8[79]a/.test(prefix) || (prefix.startsWith('RIFF') && prefix.slice(8,12) === 'WEBP'));
       }
-    });
+    }
+    eachCountry('stampMemories', validateMemory);
     eachCountry('checklistsByCountry', list => {
       check(Array.isArray(list));
       for (const item of list) {
@@ -214,6 +226,7 @@
               ? candidate.checklistsByCountry
               : {}
           };
+          migrateVisits();
           if (!saveState()) {
             state = previous;
             return;
@@ -244,13 +257,31 @@
     { id: '392', flag: '🇯🇵', name: 'Nhật Bản' },
     { id: '410', flag: '🇰🇷', name: 'Hàn Quốc' },
     { id: '764', flag: '🇹🇭', name: 'Thái Lan' },
-    { id: '702', flag: '🇸🇬', name: 'Singapore' },
+    { id: 'pin_SG', flag: '🇸🇬', name: 'Singapore' },
     { id: '458', flag: '🇲🇾', name: 'Malaysia' },
     { id: '158', flag: '🇹🇼', name: 'Đài Loan' },
     { id: '250', flag: '🇫🇷', name: 'Pháp' },
     { id: '840', flag: '🇺🇸', name: 'Mỹ' },
     { id: '036', flag: '🇦🇺', name: 'Úc' },
-    { id: '826', flag: '🇬🇧', name: 'Anh' }
+    { id: '826', flag: '🇬🇧', name: 'Anh' },
+    { id: 'pin_HK', flag: '🇭🇰', name: 'Hong Kong' },
+    { id: 'pin_MO', flag: '🇲🇴', name: 'Macau' },
+    { id: '360', flag: '🇮🇩', name: 'Indonesia' },
+    { id: '116', flag: '🇰🇭', name: 'Campuchia' },
+    { id: '418', flag: '🇱🇦', name: 'Lào' },
+    { id: '608', flag: '🇵🇭', name: 'Philippines' },
+    { id: '356', flag: '🇮🇳', name: 'Ấn Độ' },
+    { id: '784', flag: '🇦🇪', name: 'UAE' },
+    { id: '792', flag: '🇹🇷', name: 'Thổ Nhĩ Kỳ' },
+    { id: '380', flag: '🇮🇹', name: 'Ý' },
+    { id: '276', flag: '🇩🇪', name: 'Đức' },
+    { id: '724', flag: '🇪🇸', name: 'Tây Ban Nha' },
+    { id: '756', flag: '🇨🇭', name: 'Thụy Sĩ' },
+    { id: '528', flag: '🇳🇱', name: 'Hà Lan' },
+    { id: '643', flag: '🇷🇺', name: 'Nga' },
+    { id: '124', flag: '🇨🇦', name: 'Canada' },
+    { id: '554', flag: '🇳🇿', name: 'New Zealand' },
+    { id: '040', flag: '🇦🇹', name: 'Áo' }
   ];
   const onbSelected = new Set();
   const onbModal = document.getElementById('onboardingModal');
@@ -261,7 +292,7 @@
   function renderOnboardingGrid() {
     if (!onbGrid) return;
     onbGrid.innerHTML = ONB_COUNTRIES.map((c) => `
-      <button type="button" class="onb-flag-btn${onbSelected.has(c.id) ? ' selected' : ''}" data-onb-id="${c.id}">
+      <button type="button" class="onb-flag-btn${onbSelected.has(c.id) ? ' selected' : ''}" aria-pressed="${onbSelected.has(c.id)}" data-onb-id="${c.id}">
         <span class="onb-flag-emoji">${c.flag}</span>
         <span class="onb-flag-name">${c.name}</span>
       </button>
@@ -272,6 +303,7 @@
         if (onbSelected.has(cid)) onbSelected.delete(cid);
         else onbSelected.add(cid);
         btn.classList.toggle('selected');
+        btn.setAttribute('aria-pressed', String(onbSelected.has(cid)));
         if (onbDoneBtn) {
           onbDoneBtn.textContent = onbSelected.size > 0
             ? `Hoàn tất (${onbSelected.size} nước) & Mở quả cầu`
@@ -297,18 +329,40 @@
       });
     }
     saveState();
-    if (onbModal) onbModal.classList.remove('open');
+    renderHeroStatsAndRanks();
+    renderCountryGrid();
     updateTimelapseUI();
-    if (typeof renderHeroStatsAndRanks === 'function') renderHeroStatsAndRanks();
-    if (typeof renderCountryGrid === 'function') renderCountryGrid();
-    scheduleGlobeDraw();
-    if (firstTour) startTour();
-
-    if (!skipped && onbSelected.size > 0) {
-      const rankEl = document.getElementById('heroRankTitle');
-      const rankText = rankEl ? rankEl.textContent : '';
-      showToast(`Đã thắp sáng ${onbSelected.size} quốc gia · Huy hiệu: ${rankText}`);
+    function enterMap() {
+      onbModal.classList.remove('open');
+      if (state.activeTab !== 'map') switchTab('map');
+      scheduleGlobeDraw();
+      if (firstTour) startTour();
     }
+    if (skipped) { enterMap(); return; }
+    const celebration = document.createElement('div');
+    celebration.className = 'onb-celebrate';
+    celebration.setAttribute('role', 'status');
+    celebration.innerHTML = '<p>Chúc mừng bạn đã đạt danh hiệu</p><strong></strong><p></p>';
+    celebration.querySelector('strong').textContent = document.getElementById('heroRankTitle').textContent;
+    celebration.lastElementChild.textContent = `Đã thắp sáng ${onbSelected.size} điểm đến trên quả cầu!`;
+    onbModal.textContent = '';
+    onbModal.appendChild(celebration);
+    onbModal.style.alignItems = 'center';
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const colors = ['#f3d98b', '#5aded8', '#ed8198', '#fff1c4'];
+      for (let i=0; i<68; i++) {
+        const piece = document.createElement('i');
+        piece.style.left = Math.random()*100 + '%';
+        piece.style.setProperty('--drift', Math.random()*160-80+'px');
+        piece.style.background = colors[i%colors.length];
+        piece.style.animationDelay = Math.random()*.6 + 's';
+        celebration.appendChild(piece);
+      }
+    }
+    setTimeout(() => {
+      celebration.remove();
+      enterMap();
+    }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 1900);
   }
 
   if (onbDoneBtn) onbDoneBtn.addEventListener('click', () => finishOnboarding(false));

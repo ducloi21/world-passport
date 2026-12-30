@@ -2,35 +2,45 @@
   let globeTimelapseYear = null;
   let tlTimer = null;
 
-  function getTimelapseRange() {
-    const yrs = Object.keys(state.countries)
-      .filter(id => state.countries[id]?.status === 'visited')
-      .map(id => parseInt(getVisitDateParsed(id).year, 10))
-      .filter(y => !isNaN(y) && y >= 1990 && y <= 2030);
-    const minY = yrs.length ? Math.min(2020, ...yrs) : 2020;
-    const maxY = yrs.length ? Math.max(2026, ...yrs) : 2026;
-    return { minY, maxY };
+  // Snapshot once per year change, not for every country on every frame.
+  const visibleVisits = new Set();
+  const pulseVisits = new Set();
+  function getTimelapseYears() {
+    return [...new Set(Object.keys(state.countries).flatMap(visitYears))].sort((a,b) => a-b);
+  }
+
+  function resetVisitPlayback() {
+    stopTimelapse();
+    globeTimelapseYear = null;
+    document.getElementById('tlActiveBanner').classList.remove('show');
+    updateTimelapseUI();
+    scheduleGlobeDraw();
   }
 
   function updateTimelapseUI() {
     const slider = document.getElementById('tlSlider');
     const lbl = document.getElementById('tlLabel');
-    if (!slider || !lbl) return;
-    const { minY, maxY } = getTimelapseRange();
-    slider.min = String(minY);
-    slider.max = String(maxY);
+    const years = getTimelapseYears();
+    visibleVisits.clear();
+    pulseVisits.clear();
+    slider.min = '0';
+    slider.max = String(Math.max(0,years.length-1));
+    slider.disabled = years.length < 2;
+    document.getElementById('tlPlayBtn').disabled = !years.length;
     if (globeTimelapseYear === null) {
-      slider.value = String(maxY);
+      slider.value = slider.max;
       lbl.textContent = 'Tất cả';
     } else {
-      slider.value = String(globeTimelapseYear);
-      const cnt = Object.keys(state.countries).filter(id => {
-        if (state.countries[id]?.status !== 'visited') return false;
-        const yr = parseInt(getVisitDateParsed(id).year, 10) || CUR_YEAR;
-        return yr <= globeTimelapseYear;
-      }).length;
+      slider.value = String(years.indexOf(globeTimelapseYear));
+      for (const id of Object.keys(state.countries)) {
+        const visits = visitYears(id);
+        if (visits.some(y => y <= globeTimelapseYear)) visibleVisits.add(id);
+        if (visits.includes(globeTimelapseYear)) pulseVisits.add(id);
+      }
+      const cnt = visibleVisits.size;
       lbl.textContent = `${globeTimelapseYear} · ${cnt} QG`;
     }
+    slider.setAttribute('aria-valuetext', lbl.textContent);
   }
 
   function stopTimelapse() {
@@ -41,25 +51,17 @@
 
   document.getElementById('tlSlider').addEventListener('input', e => {
     stopTimelapse();
-    globeTimelapseYear = parseInt(e.target.value, 10);
+    globeTimelapseYear = getTimelapseYears()[Number(e.target.value)] ?? null;
     updateTimelapseUI();
+    if (globeTimelapseYear !== null) focusGlobeOnYear(globeTimelapseYear);
     scheduleGlobeDraw();
   });
 
-  document.getElementById('tlResetBtn').addEventListener('click', () => {
-    stopTimelapse();
-    globeTimelapseYear = null;
-    const b = document.getElementById('tlActiveBanner'); if (b) b.classList.remove('show');
-    updateTimelapseUI();
-    scheduleGlobeDraw();
-  });
+  document.getElementById('tlResetBtn').addEventListener('click', resetVisitPlayback);
 
   function focusGlobeOnYear(year) {
     const banner = document.getElementById('tlActiveBanner');
-    const yearIds = Object.keys(state.countries).filter(id => {
-      if (state.countries[id]?.status !== 'visited') return false;
-      return (parseInt(getVisitDateParsed(id).year, 10) || CUR_YEAR) === year;
-    });
+    const yearIds = [...pulseVisits];
     if (yearIds.length > 0) {
       const targetId = yearIds[0];
       const meta = getCountryMeta(targetId);
@@ -69,15 +71,15 @@
         banner.classList.add('show');
       }
       const feat = worldGeoFeatures.find(f => String(f.id || '').padStart(3, '0') === targetId);
-      if (feat) {
-        if (!feat._centroid) feat._centroid = d3.geoCentroid(feat);
-        const c = feat._centroid;
+      if (feat || meta.pin) {
+        if (feat && !feat._centroid) feat._centroid = d3.geoCentroid(feat);
+        const c = meta.pin || feat._centroid;
         if (c && !isNaN(c[0]) && !isNaN(c[1])) {
           globeAutoSpin = false;
           const spinBtn = document.getElementById('gAutoSpin');
           if (spinBtn) spinBtn.classList.remove('active');
-          globeTween = { r0: [...globeRotation], r1: [-c[0], -c[1], 0], s0: globeScale, s1: Math.max(1.25, globeScale), start: performance.now(), dur: 650 };
-          scheduleGlobeDraw();
+          const delta = ((-c[0] - globeRotation[0]) % 360 + 540) % 360 - 180;
+          globeTween = { r0: [...globeRotation], r1: [globeRotation[0] + delta, -c[1], 0], s0: globeScale, s1: Math.max(1.25, globeScale), start: performance.now(), dur: 650 };
         }
       }
     } else if (banner) {
@@ -88,8 +90,11 @@
 
   document.getElementById('tlPlayBtn').addEventListener('click', () => {
     if (tlTimer) { stopTimelapse(); return; }
-    const { minY, maxY } = getTimelapseRange();
-    if (globeTimelapseYear === null || globeTimelapseYear >= maxY) globeTimelapseYear = minY;
+    const years = getTimelapseYears();
+    if (!years.length) return;
+    let index = years.indexOf(globeTimelapseYear);
+    if (index < 0 || index === years.length - 1) index = 0;
+    globeTimelapseYear = years[index];
     const btn = document.getElementById('tlPlayBtn');
     btn.classList.add('playing');
     btn.textContent = '⏸ Dừng';
@@ -98,8 +103,8 @@
     scheduleGlobeDraw();
     tlTimer = setInterval(() => {
       if (document.hidden || state.activeTab !== 'map') return;
-      if (globeTimelapseYear >= maxY) { stopTimelapse(); return; }
-      globeTimelapseYear++;
+      if (++index >= years.length) { stopTimelapse(); return; }
+      globeTimelapseYear = years[index];
       updateTimelapseUI();
       focusGlobeOnYear(globeTimelapseYear);
       scheduleGlobeDraw();
@@ -289,7 +294,20 @@
     ctx.fillStyle = '#f3d98b'; ctx.font = '700 21px -apple-system, sans-serif';
     ctx.fillText('SỐ HỖ TRỢ ĐỊA PHƯƠNG', W / 2, 330);
     ctx.fillStyle = '#ffffff'; ctx.font = '800 34px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(emg, W / 2, 376);
+    const textWidth = W - 236;
+    if (ctx.measureText(emg).width <= textWidth) {
+      ctx.fillText(emg, W / 2, 376);
+    } else {
+      ctx.font = '700 23px -apple-system, sans-serif';
+      const words = emg.split(/\s+/);
+      let split = 1, best = Infinity;
+      for (let i=1;i<words.length;i++) {
+        const width = Math.max(ctx.measureText(words.slice(0,i).join(' ')).width, ctx.measureText(words.slice(i).join(' ')).width);
+        if (width < best) { split = i; best = width; }
+      }
+      ctx.fillText(words.slice(0,split).join(' '), W/2, 359, textWidth);
+      ctx.fillText(words.slice(split).join(' '), W/2, 385, textWidth);
+    }
 
     // Hotel / Address box
     ctx.fillStyle = '#fffdf7';
@@ -361,30 +379,20 @@
   let editingMemPhoto = '';
   let photoRevision = 0;
 
-  function openStampMemoryModal(cid) {
+  let activeVisitIndex = 0;
+  function openStampMemoryModal(cid, visitIndex = 0) {
+    activeVisitIndex = visitIndex;
     activeMemCountryId = cid;
     photoRevision++;
     const meta = getCountryMeta(cid);
-    const vd = getVisitDateParsed(cid);
-    const mem = (state.stampMemories && state.stampMemories[cid]) || { note: '', photo: '' };
+    const date = visitIndex ? state.countries[cid].returnVisits[visitIndex-1].date : state.visitedDates[cid];
+    const mem = visitMemory(cid,visitIndex) || { note:'', photo:'' };
 
     document.getElementById('memFlag').textContent = meta.flag;
     document.getElementById('memTitle').textContent = state.appLang === 'vi' ? meta.name : meta.en;
     document.getElementById('memCode').textContent = getCountryStampCode(meta);
 
-    const mSel = document.getElementById('memMonth');
-    const ySel = document.getElementById('memYear');
-    mSel.innerHTML = `<option value="">${escapeHtml(t('noMonth'))}</option>` +
-      Array.from({ length: 12 }, (_, i) => {
-        const mm = String(i + 1).padStart(2, '0');
-        return `<option value="${mm}">${mm}</option>`;
-      }).join('');
-    let yOpts = '';
-    for (let y = CUR_YEAR + 1; y >= 1995; y--) yOpts += `<option value="${y}">${y}</option>`;
-    ySel.innerHTML = yOpts;
-    mSel.value = vd.month;
-    ySel.value = vd.year;
-
+    datePicker('memVisit','mem',date);
     document.getElementById('memNoteInput').value = mem.note || '';
     editingMemPhoto = mem.photo || '';
     syncMemPhotoUI();
@@ -458,32 +466,32 @@
 
   document.getElementById('memSaveBtn').addEventListener('click', () => {
     if (!activeMemCountryId) return;
-    const mm = document.getElementById('memMonth').value;
-    const yy = document.getElementById('memYear').value || String(CUR_YEAR);
+    const date = readDate('mem');
     const note = document.getElementById('memNoteInput').value.trim();
-
-    if (!state.visitedDates) state.visitedDates = {};
-    state.visitedDates[activeMemCountryId] = mm ? `${yy}-${mm}` : yy;
-    if (!state.stampMemories) state.stampMemories = {};
-    const oldPhoto = state.stampMemories[activeMemCountryId]?.photo;
-    if (note || editingMemPhoto) {
-      state.stampMemories[activeMemCountryId] = { note, photo: editingMemPhoto };
+    const oldPhoto = visitMemory(activeMemCountryId, activeVisitIndex)?.photo;
+    const memory = note || editingMemPhoto ? { note, photo: editingMemPhoto } : null;
+    if (activeVisitIndex) {
+      const visit = state.countries[activeMemCountryId]?.returnVisits?.[activeVisitIndex-1];
+      if (!visit) return;
+      visit.date = date;
+      if (memory) visit.memory = memory;
+      else delete visit.memory;
     } else {
-      delete state.stampMemories[activeMemCountryId];
+      state.visitedDates[activeMemCountryId] = date;
+      if (memory) state.stampMemories[activeMemCountryId] = memory;
+      else delete state.stampMemories[activeMemCountryId];
     }
 
     if (saveState()) {
       showToast(t('savedOk'));
-    } else if (state.stampMemories[activeMemCountryId] && editingMemPhoto && editingMemPhoto !== oldPhoto) {
-      // Never discard an older, previously saved photo to fit a new one.
-      if (oldPhoto) state.stampMemories[activeMemCountryId].photo = oldPhoto;
-      else delete state.stampMemories[activeMemCountryId].photo;
+    } else if (memory && editingMemPhoto && editingMemPhoto !== oldPhoto) {
+      if (oldPhoto) memory.photo = oldPhoto;
+      else delete memory.photo;
       if (saveState()) showToast('Đã lưu ngày và ghi chú. Ảnh mới không đủ chỗ lưu.', 5500);
     }
-
     renderStampModalContent();
-    updateTimelapseUI();
-    scheduleGlobeDraw();
+    if (document.getElementById('stampPreviewWrap').style.display !== 'none') generateStampPNG();
+    resetVisitPlayback();
     closeStampMemoryModal();
   });
 
@@ -848,6 +856,7 @@
   });
 
   // ---------------- BOOT ----------------
+  migrateVisits();
   renderWatermark();
   applyI18n();
   switchTab(state.activeTab || 'map');

@@ -133,10 +133,8 @@
     visaEl.className = 'visa-pill ' + (meta.visaType === 'free' ? 'free' : (meta.visaType === 'visa' ? 'visa' : ''));
 
     document.getElementById('cModalNote').value = cs.note || '';
-    const vd = getVisitDateParsed(cid);
-    initVisitDateSelects();
-    document.getElementById('cModalMonth').value = vd.month;
-    document.getElementById('cModalYear').value = vd.year;
+    datePicker('firstVisit', 'cModal', state.visitedDates[cid], () => saveCountry());
+    renderReturnVisits();
     updateCountryStatusPickerUI();
     syncCountryDateWrapVisibility();
 
@@ -161,7 +159,7 @@
       }
     });
   }
-  document.querySelectorAll('[data-c-status]').forEach(btn => btn.addEventListener('click', () => { editingCountryStatus = btn.dataset.cStatus; updateCountryStatusPickerUI(); syncCountryDateWrapVisibility(); }));
+  document.querySelectorAll('[data-c-status]').forEach(btn => btn.addEventListener('click', () => { editingCountryStatus = btn.dataset.cStatus; updateCountryStatusPickerUI(); syncCountryDateWrapVisibility(); saveCountry(); }));
 
   document.getElementById('cModalOpenPhrase').addEventListener('click', () => {
     if (!activeCountryId) return;
@@ -215,28 +213,39 @@
     const cs = ensureCountryObj(activeCountryId);
     const id = 'cr_' + Date.now() + '_' + Math.floor(Math.random() * 100);
     cs.customRegions.push({ id, name });
-    cs.regions[id] = { status: 'visited', note: '' };
-    if (editingCountryStatus === 'none') { editingCountryStatus = 'visited'; cs.status = 'visited'; updateCountryStatusPickerUI(); }
+    cs.regions[id] = { status: 'visited', note: '', date:readDate('cModal') };
+    editingCountryStatus = 'visited';
+    updateCountryStatusPickerUI();
+    syncCountryDateWrapVisibility();
     inp.value = '';
-    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid();
+    saveCountry();
+    renderCountryModalRegions();
   });
 
   function closeCountryModal() { document.getElementById('countryModal').classList.remove('open'); activeCountryId = null; }
   document.getElementById('cModalClose').addEventListener('click', closeCountryModal);
   document.getElementById('countryModal').addEventListener('click', e => { if (e.target.id === 'countryModal') closeCountryModal(); });
-  document.getElementById('cModalSaveBtn').addEventListener('click', () => {
-    if (!activeCountryId) return;
+  function saveCountry() {
+    if (!activeCountryId) return false;
     const cs = ensureCountryObj(activeCountryId);
     cs.status = editingCountryStatus;
     cs.note = document.getElementById('cModalNote').value.trim();
-    if (!state.visitedDates) state.visitedDates = {};
-    if (cs.status === 'visited') {
-      const mm = document.getElementById('cModalMonth').value;
-      const yy = document.getElementById('cModalYear').value || String(CUR_YEAR);
-      state.visitedDates[activeCountryId] = mm ? `${yy}-${mm}` : yy;
-    } else { delete state.visitedDates[activeCountryId]; }
-    if (cs.status === 'none' && !cs.note && Object.keys(cs.regions).length === 0 && cs.customRegions.length === 0) delete state.countries[activeCountryId];
-    const saved = saveState(); renderHeroStatsAndRanks(); updateTimelapseUI(); scheduleGlobeDraw(); renderCountryGrid(); closeCountryModal(); if (saved) showToast(t('savedOk'));
+    if (cs.status === 'visited') state.visitedDates[activeCountryId] = readDate('cModal');
+    // A temporary status change must not erase saved returns and memories.
+    if (cs.status === 'none' && !cs.note && !cs.returnVisits?.length && !state.stampMemories[activeCountryId]
+        && !Object.keys(cs.regions).length && !cs.customRegions.length) {
+      delete state.countries[activeCountryId];
+      delete state.visitedDates[activeCountryId];
+    }
+    const saved = saveState();
+    resetVisitPlayback();
+    renderHeroStatsAndRanks();
+    renderCountryGrid();
+    return saved;
+  }
+  document.getElementById('cModalSaveBtn').addEventListener('click', () => {
+    if (saveCountry()) showToast(t('savedOk'));
+    closeCountryModal();
   });
 
   // Subregion modal
@@ -244,7 +253,8 @@
     activeSubregion = { countryId: activeCountryId, regId, name, isCustom };
     const meta = getCountryMeta(activeCountryId);
     const info = getCountryState(activeCountryId).regions[regId] || { status: 'none', note: '' };
-    editingSrStatus = info.status || 'none';
+    editingSrStatus = getCountryState(activeCountryId).regions[regId]?.status || 'visited';
+    datePicker('srVisit','srModal',info.date || readDate('cModal'), () => saveSubregion());
     document.getElementById('srModalCountry').textContent = state.appLang === 'vi' ? meta.name : meta.en;
     document.getElementById('srModalTitle').textContent = name;
     document.getElementById('srNoteInput').value = info.note || '';
@@ -253,6 +263,7 @@
     document.getElementById('subregionModal').classList.add('open');
   }
   function updateSrPickerUI() {
+    document.getElementById('srDateWrap').classList.toggle('show', editingSrStatus === 'visited');
     document.querySelectorAll('[data-sr-status]').forEach(btn => {
       btn.className = 'pick-btn';
       const v = btn.dataset.srStatus;
@@ -263,21 +274,38 @@
       }
     });
   }
-  document.querySelectorAll('[data-sr-status]').forEach(btn => btn.addEventListener('click', () => { editingSrStatus = btn.dataset.srStatus; updateSrPickerUI(); }));
+  document.querySelectorAll('[data-sr-status]').forEach(btn => btn.addEventListener('click', () => { editingSrStatus = btn.dataset.srStatus; updateSrPickerUI(); saveSubregion(); }));
   function closeSrModal() { document.getElementById('subregionModal').classList.remove('open'); activeSubregion = null; }
   document.getElementById('srModalClose').addEventListener('click', closeSrModal);
   document.getElementById('subregionModal').addEventListener('click', e => { if (e.target.id === 'subregionModal') closeSrModal(); });
-  document.getElementById('srSaveBtn').addEventListener('click', () => {
+  function saveSubregion() {
     if (!activeSubregion) return;
     const { countryId, regId } = activeSubregion;
     const note = document.getElementById('srNoteInput').value.trim();
     const cs = ensureCountryObj(countryId);
     if (editingSrStatus === 'none' && !note) delete cs.regions[regId];
     else {
-      cs.regions[regId] = { status: editingSrStatus, note };
-      if (editingSrStatus === 'visited' && editingCountryStatus !== 'visited') { editingCountryStatus = 'visited'; cs.status = 'visited'; updateCountryStatusPickerUI(); }
+      const date = editingSrStatus === 'visited' ? readDate('srModal') : '';
+      cs.regions[regId] = { status:editingSrStatus, note, date };
+      if (editingSrStatus === 'visited') {
+        if (!state.visitedDates[countryId] || activeSubregion.linkedDate === state.visitedDates[countryId]) {
+          state.visitedDates[countryId] = activeSubregion.linkedDate = date;
+          datePicker('firstVisit','cModal',date, () => saveCountry());
+        }
+        editingCountryStatus = cs.status = 'visited';
+        updateCountryStatusPickerUI();
+        syncCountryDateWrapVisibility();
+      }
     }
-    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid(); closeSrModal();
+    saveState();
+    renderCountryModalRegions();
+    renderHeroStatsAndRanks();
+    resetVisitPlayback();
+    renderCountryGrid();
+  }
+  document.getElementById('srSaveBtn').addEventListener('click', () => {
+    saveSubregion();
+    closeSrModal();
   });
   document.getElementById('srDeleteBtn').addEventListener('click', () => {
     if (!activeSubregion || !activeSubregion.isCustom) return;
@@ -285,7 +313,7 @@
     const cs = ensureCountryObj(countryId);
     cs.customRegions = cs.customRegions.filter(x => x.id !== regId);
     delete cs.regions[regId];
-    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); closeSrModal();
+    saveState(); renderCountryModalRegions(); renderHeroStatsAndRanks(); resetVisitPlayback(); renderCountryGrid(); closeSrModal();
   });
 
   // Reset modal
@@ -295,7 +323,7 @@
   document.getElementById('resetCancelBtn').addEventListener('click', closeResetModal);
   document.getElementById('resetModal').addEventListener('click', e => { if (e.target.id === 'resetModal') closeResetModal(); });
   document.getElementById('resetConfirmBtn').addEventListener('click', () => {
-    state.countries = {}; state.visitedDates = {}; state.stampMemories = {}; globeTimelapseYear = null; saveState(); updateTimelapseUI(); renderHeroStatsAndRanks(); scheduleGlobeDraw(); renderCountryGrid(); closeResetModal();
+    state.countries = {}; state.visitedDates = {}; state.stampMemories = {}; saveState(); resetVisitPlayback(); renderHeroStatsAndRanks(); renderCountryGrid(); closeResetModal();
   });
 
   // ---------------- STORY 9:16 PNG EXPORT (CLEAN EDITORIAL — NO MARITIME LABELS) ----------------
@@ -518,9 +546,24 @@
   document.getElementById('storyCloseBtn').addEventListener('click', closeStoryModal);
   document.getElementById('storyModal').addEventListener('click', e => { if (e.target.id === 'storyModal') closeStoryModal(); });
 
-  // ---------------- TAB 2: PHRASEBOOK (15 LANGUAGES) ----------------
+  // ---------------- TAB 2: PHRASEBOOK (50 LANGUAGES) ----------------
   const languageButtons = new Map();
+  function renderVoiceNote() {
+    const el = document.getElementById('voiceNote');
+    const language = LANG_BY_ID[state.activeLang];
+    if (!language) { el.hidden=true; return; }
+    const tag = language.speech.split('-')[0].toLowerCase();
+    const available = cachedVoices.some(v => v.lang?.toLowerCase().split(/[-_]/)[0] === tag);
+    el.hidden = available;
+    if (available) return;
+    const vi = state.appLang === 'vi';
+    el.textContent = !window.speechSynthesis
+      ? (vi ? 'Trình duyệt này không hỗ trợ đọc câu. Bạn vẫn có thể dùng “Đưa xem”.' : 'Speech is unavailable in this browser. Use Show instead.')
+      : (vi ? `Nếu chưa nghe được, hãy tải gói giọng đọc TTS cho tiếng ${language.name} (${language.speech}) trong cài đặt thiết bị. Bạn vẫn có thể dùng “Đưa xem”.`
+            : `If speech is unavailable, install the ${language.speech} voice pack in device settings or use Show.`);
+  }
   function renderLangBar() {
+    renderVoiceNote();
     const q = norm(langSearchQuery);
     const filtered = LANG_LIST.filter(l => !q || norm(`${l.name} ${l.id} ${l.kw}`).includes(q));
     const bar = document.getElementById('langBar');
@@ -553,7 +596,7 @@
   function renderPhraseCats() {
     const catKeys = state.activeLang === 'zh'
       ? ['all', 'saved', 'border', 'food', 'transit', 'hotel', 'shop', 'pay']
-      : ['all', 'saved', 'greet', 'food', 'pay', 'hotel', 'help'];
+      : ['all', 'saved', 'greet', 'food', 'pay', 'transit', 'hotel', 'help'].filter(k => ['all','saved'].includes(k) || PHRASES.some(p => p.lang === state.activeLang && p.cat === k));
     const savedInLang = PHRASES.filter(p => p.lang === state.activeLang && state.savedPhrases.includes(p.id)).length;
     document.getElementById('phraseCatRow').innerHTML = catKeys.map(k => {
       const label = PHRASE_CAT_NAMES[k]?.[state.appLang] || PHRASE_CAT_NAMES[k]?.vi || k;
@@ -572,7 +615,8 @@
   function loadVoicesAsync() {
     if (typeof window.speechSynthesis === 'undefined' || !window.speechSynthesis.getVoices) return [];
     const list = window.speechSynthesis.getVoices();
-    if (list && list.length) cachedVoices = list;
+    cachedVoices = list || [];
+    renderVoiceNote();
     return cachedVoices;
   }
   if (typeof window.speechSynthesis !== 'undefined') {
@@ -631,7 +675,7 @@
             <div><div class="phrase-cat">${escapeHtml(catLbl)}</div><h3 class="phrase-vi">${escapeHtml(p.vi)}</h3></div>
             <button type="button" class="star-btn ${isSaved ? 'active' : ''}" data-star-id="${p.id}">${isSaved ? '★' : '☆'}</button>
           </div>
-          <div class="phrase-native">${escapeHtml(p.native)}</div>
+          <div class="phrase-native" dir="auto">${escapeHtml(p.native)}</div>
           <div class="phrase-pinyin">${escapeHtml(p.py)}</div>
           <div class="phrase-hint">${escapeHtml(p.hint)}</div>
           <div class="phrase-actions">

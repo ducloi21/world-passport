@@ -2,7 +2,7 @@
   const I18N_EXTRA = {
     vi: {
       btnDuel: 'So sánh với bạn', btnStamps: 'Trang tem hộ chiếu',
-      lblVisitDate: 'Tháng / năm đã đi (dùng cho Trang tem hộ chiếu)',
+      lblVisitDate: 'Lần đi đầu tiên',
       duelModalTitle: 'So sánh "Ai đi nhiều hơn"', lblMyPassportCode: 'Mã hộ chiếu của bạn (gửi cho bạn bè)',
       lblFriendCode: 'Dán mã hộ chiếu hoặc link của bạn bè', btnCopy: 'Chép mã', btnCopyLink: 'Link',
       btnCompare: 'So sánh', btnDuelSample: 'Xem ví dụ mẫu',
@@ -14,7 +14,7 @@
     },
     en: {
       btnDuel: 'Compare with friend', btnStamps: 'Passport Stamp Page',
-      lblVisitDate: 'Month / Year visited (for Stamp Page)',
+      lblVisitDate: 'First visit',
       duelModalTitle: 'Who Traveled More?', lblMyPassportCode: 'Your passport code (share with friends)',
       lblFriendCode: 'Paste friend’s code or link', btnCopy: 'Copy', btnCopyLink: 'Link',
       btnCompare: 'Compare', btnDuelSample: 'Try sample friend',
@@ -26,7 +26,7 @@
     },
     zh: {
       btnDuel: '与好友对比', btnStamps: '护照印章页',
-      lblVisitDate: '到访年月（用于印章页）',
+      lblVisitDate: '首次到访',
       duelModalTitle: '谁去过更多地方？', lblMyPassportCode: '你的护照代码（分享给好友）',
       lblFriendCode: '粘贴好友代码或链接', btnCopy: '复制', btnCopyLink: '链接',
       btnCompare: '对比', btnDuelSample: '查看示例',
@@ -38,7 +38,7 @@
     },
     ko: {
       btnDuel: '친구와 비교', btnStamps: '여권 스탬프 페이지',
-      lblVisitDate: '방문 연월 (스탬프 페이지용)',
+      lblVisitDate: '첫 방문',
       duelModalTitle: '누가 더 많이 여행했을까?', lblMyPassportCode: '내 여권 코드 (친구에게 공유)',
       lblFriendCode: '친구 코드 또는 링크 붙여넣기', btnCopy: '복사', btnCopyLink: '링크',
       btnCompare: '비교', btnDuelSample: '샘플 보기',
@@ -50,7 +50,7 @@
     },
     ja: {
       btnDuel: '友達と比較', btnStamps: 'スタンプ帳',
-      lblVisitDate: '訪問年月（スタンプ帳用）',
+      lblVisitDate: '最初の訪問',
       duelModalTitle: 'どっちが多く旅した？', lblMyPassportCode: '自分のパスポートコード',
       lblFriendCode: '友達のコード・リンクを貼付', btnCopy: 'コピー', btnCopyLink: 'リンク',
       btnCompare: '比較', btnDuelSample: 'サンプルを試す',
@@ -62,7 +62,7 @@
     },
     th: {
       btnDuel: 'เทียบกับเพื่อน', btnStamps: 'หน้าตราประทับพาสปอร์ต',
-      lblVisitDate: 'เดือน / ปีที่ไป (สำหรับหน้าตราประทับ)',
+      lblVisitDate: 'การเดินทางครั้งแรก',
       duelModalTitle: 'ใครเที่ยวมากกว่ากัน?', lblMyPassportCode: 'รหัสพาสปอร์ตของคุณ',
       lblFriendCode: 'วางรหัสหรือลิงก์ของเพื่อน', btnCopy: 'คัดลอก', btnCopyLink: 'ลิงก์',
       btnCompare: 'เทียบเลย', btnDuelSample: 'ลองตัวอย่าง',
@@ -74,7 +74,7 @@
     },
     fr: {
       btnDuel: 'Comparer avec un ami', btnStamps: 'Page de tampons',
-      lblVisitDate: 'Mois / Année de visite',
+      lblVisitDate: 'Première visite',
       duelModalTitle: 'Qui a le plus voyagé ?', lblMyPassportCode: 'Votre code passeport',
       lblFriendCode: 'Collez le code ou lien d’un ami', btnCopy: 'Copier', btnCopyLink: 'Lien',
       btnCompare: 'Comparer', btnDuelSample: 'Voir un exemple',
@@ -86,7 +86,7 @@
     },
     es: {
       btnDuel: 'Comparar con amigo', btnStamps: 'Página de sellos',
-      lblVisitDate: 'Mes / Año de visita',
+      lblVisitDate: 'Primera visita',
       duelModalTitle: '¿Quién viajó más?', lblMyPassportCode: 'Tu código de pasaporte',
       lblFriendCode: 'Pega el código o enlace de tu amigo', btnCopy: 'Copiar', btnCopyLink: 'Enlace',
       btnCompare: 'Comparar', btnDuelSample: 'Ver ejemplo',
@@ -142,28 +142,143 @@
     switchTab('prep');
   });
 
-  // ---------------- VISIT MONTH/YEAR PICKER IN COUNTRY MODAL ----------------
-  const CUR_YEAR = 2026;
-  function initVisitDateSelects() {
-    const mSel = document.getElementById('cModalMonth');
-    const ySel = document.getElementById('cModalYear');
-    if (!mSel || !ySel) return;
-    mSel.innerHTML = `<option value="">${escapeHtml(t('noMonth'))}</option>` +
-      Array.from({ length: 12 }, (_, i) => {
-        const mm = String(i + 1).padStart(2, '0');
-        return `<option value="${mm}">${mm}</option>`;
-      }).join('');
-    let yOpts = '';
-    for (let y = CUR_YEAR + 1; y >= 1995; y--) yOpts += `<option value="${y}">${y}</option>`;
-    ySel.innerHTML = yOpts;
+  // A primary visit remains a string for v1.1 readers. Later visits live on
+  // the country, so they travel with its notes in both storage and backups.
+  const CUR_YEAR = new Date().getFullYear();
+
+  function migrateVisits() {
+    // Old onboarding used numeric Singapore while the map uses its pin.
+    const old = state.countries['702'];
+    if (old) {
+      const saved = state.countries.pin_SG;
+      const merged = state.countries.pin_SG = { ...old, ...saved };
+      if (old.status === 'visited') merged.status = 'visited';
+      merged.regions = { ...old.regions, ...saved?.regions };
+      merged.customRegions = [...(old.customRegions || []), ...(saved?.customRegions || [])];
+      merged.note = [...new Set([saved?.note, old.note].filter(Boolean))].join(' · ');
+      merged.returnVisits = [...(saved?.returnVisits || []), ...(old.returnVisits || [])];
+      const prev = state.visitedDates['702'];
+      const original = state.visitedDates.pin_SG;
+      const memory = state.stampMemories['702'];
+      if (!original && prev) state.visitedDates.pin_SG = prev;
+      if ((prev && original && prev !== original) || (memory && state.stampMemories.pin_SG)) {
+        merged.returnVisits.push({ date: prev || original || String(CUR_YEAR), memory });
+      } else if (memory) {
+        state.stampMemories.pin_SG = memory;
+      }
+      delete state.countries['702'];
+      delete state.visitedDates['702'];
+      delete state.stampMemories['702'];
+    }
+    for (const c of Object.values(state.countries)) {
+      if (!c || !c.returnVisits) continue;
+      c.returnVisits = Array.isArray(c.returnVisits) ? c.returnVisits.filter(v => normalizeVisitDate(v?.date))
+        .map(v => ({ ...v, date: normalizeVisitDate(v.date) })) : [];
+    }
+  }
+
+  function parseVisitDate(raw) {
+    const [year, month = '', day = ''] = (normalizeVisitDate(raw) || String(CUR_YEAR)).split('-');
+    return { year, month, day };
   }
 
   function getVisitDateParsed(cid) {
-    const raw = normalizeVisitDate(state.visitedDates?.[cid]) || '';
-    const m = raw.match(/^(\d{4})(?:-(\d{2}))?$/);
-    if (m) return { year: m[1], month: m[2] || '' };
-    return { year: String(CUR_YEAR), month: '' };
+    return parseVisitDate(state.visitedDates[cid]);
   }
+
+  function visitMemory(cid, index) {
+    return index ? state.countries[cid]?.returnVisits?.[index-1]?.memory : state.stampMemories[cid];
+  }
+
+  function visitYears(cid) {
+    const c = state.countries[cid];
+    if (c?.status !== 'visited') return [];
+    const dates = [state.visitedDates[cid], ...(c.returnVisits || []).map(v => v.date)];
+    for (const entry of Object.values(c.regions || {})) {
+      if (entry?.status === 'visited') dates.push(entry.date);
+    }
+    return dates.filter(Boolean).map(d => parseInt(d, 10)).filter(Number.isFinite);
+  }
+
+  function datePicker(container, prefix, raw, onEdit) {
+    const { year, month, day } = parseVisitDate(raw);
+    const grid = document.getElementById(container);
+    grid.textContent = '';
+    const add = (part, label) => {
+      const el = document.createElement('select');
+      el.id = prefix + part;
+      el.setAttribute('aria-label', label);
+      grid.append(el);
+      return el;
+    };
+    const d = add('Day','Ngày'), m = add('Month','Tháng'), y = add('Year','Năm');
+    const pad = v => String(v).padStart(2, '0');
+    m.add(new Option('Tháng',''));
+    for (let i=1;i<=12;i++) m.add(new Option(pad(i),pad(i)));
+    for (let i=CUR_YEAR+1;i>=1900;i--) y.add(new Option(i,i));
+    if (+year < 1900 || +year > CUR_YEAR+1) y.add(new Option(year, year));
+    y.value = year;
+    m.value = month;
+    function days(previous) {
+      d.options.length = 0;
+      d.add(new Option('Ngày',''));
+      d.disabled = !m.value;
+      if (!m.value) return;
+      const max = new Date(+y.value, +m.value, 0).getDate();
+      for (let i=1;i<=max;i++) d.add(new Option(pad(i),pad(i)));
+      if (previous && +previous <= max) d.value = previous;
+    }
+    days(day);
+    grid.onchange = e => {
+      if (e.target !== d) days(d.value);
+      if (onEdit) onEdit(readDate(prefix));
+    };
+  }
+
+  function readDate(prefix) {
+    return ['Year','Month','Day'].map(k => document.getElementById(prefix + k).value).filter(Boolean).join('-');
+  }
+
+  function renderReturnVisits() {
+    const c = state.countries[activeCountryId];
+    const wrap = document.getElementById('returnVisits');
+    wrap.textContent = '';
+    (c?.returnVisits || []).forEach((visit, i) => {
+      const row = document.createElement('div');
+      row.innerHTML = `<div class="return-heading">Lần quay lại ${i+1}<button type="button" aria-label="Xóa lần quay lại ${i+1}">Xóa</button></div>
+        <div class="visit-date-grid" id="returnGrid${i}"></div>`;
+      wrap.append(row);
+      datePicker('returnGrid'+i, 'return'+i, visit.date, value => {
+        visit.date = value;
+        saveCountry();
+      });
+      row.querySelector('button').dataset.removeVisit = String(i);
+    });
+  }
+
+  document.getElementById('returnVisits').addEventListener('click', e => {
+    const btn = e.target.closest('[data-remove-visit]');
+    if (!btn || !activeCountryId) return;
+    const c = state.countries[activeCountryId];
+    const i = Number(btn.dataset.removeVisit);
+    const visit = c?.returnVisits?.[i];
+    if (!visit) return;
+    if (visit.memory && !confirm('Xóa cả ảnh và kỷ niệm của lần quay lại này?')) return;
+    c.returnVisits.splice(i, 1);
+    renderReturnVisits();
+    saveCountry();
+  });
+
+  document.getElementById('addReturnVisit').addEventListener('click', () => {
+    if (!activeCountryId) return;
+    const c = ensureCountryObj(activeCountryId);
+    if (!c.returnVisits) c.returnVisits = [];
+    c.returnVisits.push({date:String(CUR_YEAR)});
+    renderReturnVisits();
+    saveCountry();
+    document.querySelector('#returnVisits > div:last-child select:not(:disabled)')?.focus();
+  });
+
 
   function syncCountryDateWrapVisibility() {
     const wrap = document.getElementById('cModalDateWrap');
@@ -526,26 +641,29 @@
 
   function getStampEntries(yearFilter) {
     const ids = Object.keys(state.countries).filter(id => state.countries[id]?.status === 'visited');
-    const entries = ids.map((id, idx) => {
+    const entries = ids.flatMap((id, idx) => {
       const meta = getCountryMeta(id);
-      const vd = getVisitDateParsed(id);
-      const colors = ['gold', 'burgundy', 'jade', 'navy'];
-      const shapes = ['circle', 'oval', 'hex'];
-      const hash = id.split('').reduce((a, ch) => a + ch.charCodeAt(0), idx * 7);
-      return {
-        id, hash,
-        code: getCountryStampCode(meta),
-        name: state.appLang === 'vi' ? meta.name : meta.en,
-        flag: meta.flag,
-        year: vd.year,
-        month: vd.month,
-        dateLabel: vd.month ? `${vd.month}/${vd.year}` : vd.year,
-        color: colors[hash % 4],
-        shape: shapes[hash % 3],
-        rot: ((hash % 13) - 6)
-      };
+      return [state.visitedDates[id], ...(state.countries[id].returnVisits || []).map(v => v.date)].map((date, visitIndex) => {
+        const vd = parseVisitDate(date);
+        const colors = ['gold', 'burgundy', 'jade', 'navy'];
+        const shapes = ['circle', 'oval', 'hex'];
+        const hash = id.split('').reduce((a, ch) => a + ch.charCodeAt(0), idx * 7);
+        return {
+          id, hash, visitIndex,
+          code: getCountryStampCode(meta),
+          name: state.appLang === 'vi' ? meta.name : meta.en,
+          flag: meta.flag,
+          year: vd.year,
+          month: vd.month, day: vd.day,
+          dateLabel: [vd.day, vd.month, vd.year].filter(Boolean).join("/"),
+          color: colors[hash % 4],
+          shape: shapes[hash % 3],
+          rot: ((hash % 13) - 6)
+        };
+      });
     });
-    entries.sort((a, b) => (b.year + (b.month || '00')).localeCompare(a.year + (a.month || '00')));
+    const sortDate = e => e.year + (e.month || '00') + (e.day || '00');
+    entries.sort((a, b) => sortDate(b).localeCompare(sortDate(a)));
     if (yearFilter && yearFilter !== 'all') return entries.filter(e => e.year === yearFilter);
     return entries;
   }
@@ -566,9 +684,9 @@
       return;
     }
     grid.innerHTML = shown.map(e => {
-      const mem = state.stampMemories && state.stampMemories[e.id];
+      const mem = visitMemory(e.id, e.visitIndex);
       const hasMem = mem && ((mem.note && mem.note.trim()) || mem.photo);
-      return `<button type="button" class="stamp-svg-card" data-stamp-id="${escapeHtml(e.id)}" style="--rot:${e.rot}deg;" aria-label="${escapeHtml(e.name)}">${buildStampSvg(e)}${hasMem ? '<span class="stamp-mem-dot" aria-hidden="true"></span>' : ''}</button>`;
+      return `<button type="button" class="stamp-svg-card" data-stamp-id="${escapeHtml(e.id)}" data-visit-index="${e.visitIndex}" style="--rot:${e.rot}deg;" aria-label="${escapeHtml(e.name)}">${buildStampSvg(e)}${hasMem ? '<span class="stamp-mem-dot" aria-hidden="true"></span>' : ''}</button>`;
     }).join('');
   }
 
@@ -581,7 +699,7 @@
   });
   document.getElementById('stampGrid').addEventListener('click', e => {
     const btn = e.target.closest('[data-stamp-id]');
-    if (btn) openStampMemoryModal(btn.dataset.stampId);
+    if (btn) openStampMemoryModal(btn.dataset.stampId, Number(btn.dataset.visitIndex));
   });
 
   function generateStampPNG() {
@@ -611,7 +729,8 @@
     ctx.fillStyle = '#f8fafc'; ctx.font = '700 54px Georgia, serif';
     ctx.fillText(traveler, W / 2, 218);
     ctx.fillStyle = '#94a3b8'; ctx.font = '600 26px -apple-system, sans-serif';
-    ctx.fillText(`${shown.length} ${t('statCountriesLbl')}`, W / 2, 266);
+    const places = new Set(shown.map(e => e.id)).size;
+    ctx.fillText(`${places} ${t('statCountriesLbl')}`, W / 2, 266);
 
     const colorMap = { gold: '#e5c158', burgundy: '#d46372', jade: '#3fc7a8', navy: '#76aef8' };
     const cols = 3;
@@ -658,7 +777,8 @@
       ctx.textAlign = 'center';
       ctx.font = '600 22px -apple-system, sans-serif';
       ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(`+${shown.length - 15} quốc gia khác`, W/2, 1670);
+      const morePlaces = places - new Set(shown.slice(0, 15).map(e => e.id)).size;
+      ctx.fillText(morePlaces ? `+${morePlaces} quốc gia khác` : `+${shown.length - 15} lần đi khác`, W/2, 1670);
     }
 
     const footerTxt = ((state.storyFooter || DEFAULT_STORY_FOOTER).trim() || DEFAULT_STORY_FOOTER).toUpperCase();

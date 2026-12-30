@@ -1,7 +1,7 @@
 {
-  "name": "Hộ Chiếu Số Thế Giới",
+  "name": "Hộ chiếu số thế giới",
   "short_name": "World Passport",
-  "description": "Quả cầu 3D tương tác, tem hộ chiếu nghệ thuật, phiên dịch 21 ngôn ngữ và thẻ cứu trợ không mạng.",
+  "description": "Quả cầu 3D tương tác, tem hộ chiếu nghệ thuật, phiên dịch 50 ngôn ngữ và thẻ cứu trợ không mạng.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

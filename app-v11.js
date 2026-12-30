@@ -4,6 +4,38 @@
 
   const APP_PUBLIC_URL = 'https://ducloi21.github.io/world-passport/';
 
+  // 0. v1.1 Safety Patches: remove default 112/911 fallback & remove hardcoded 6-month passport rule
+  const UNVERIFIED_EMG_MSG = 'Chưa lưu số xác minh — vui lòng tra cứu số hỗ trợ địa phương chính thức';
+  if (typeof EMERGENCY_NUMS === 'object' && EMERGENCY_NUMS) {
+    window.getEmergencyText = function (destId) {
+      if (EMERGENCY_NUMS[destId]) return EMERGENCY_NUMS[destId];
+      return UNVERIFIED_EMG_MSG;
+    };
+  }
+  if (typeof CHECKLIST_TEMPLATES === 'object' && CHECKLIST_TEMPLATES) {
+    const checklistOverrides = {
+      th: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Thái Lan với quốc tịch của bạn (một số trường hợp yêu cầu từ 6 tháng, rà soát 12/2026)',
+      sg: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Singapore với quốc tịch của bạn (rà soát 12/2026)',
+      my: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Malaysia với quốc tịch của bạn (rà soát 12/2026)',
+      id: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Indonesia với quốc tịch của bạn (rà soát 12/2026)',
+      kh: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Campuchia với quốc tịch của bạn (rà soát 12/2026)',
+      la: 'Kiểm tra thời hạn hộ chiếu theo quy định nhập cảnh Lào với quốc tịch của bạn (rà soát 12/2026)'
+    };
+    Object.keys(checklistOverrides).forEach((k) => {
+      if (CHECKLIST_TEMPLATES[k] && Array.isArray(CHECKLIST_TEMPLATES[k].docs) && CHECKLIST_TEMPLATES[k].docs.length > 0) {
+        if (CHECKLIST_TEMPLATES[k].docs[0].includes('trên 6 tháng')) {
+          CHECKLIST_TEMPLATES[k].docs[0] = checklistOverrides[k];
+        }
+      }
+    });
+  }
+  if (typeof renderRescueCard === 'function') {
+    try { renderRescueCard(); } catch (e) {}
+  }
+  if (typeof renderChecklist === 'function') {
+    try { renderChecklist(); } catch (e) {}
+  }
+
   // 1. Register Service Worker (PWA Offline v1.1)
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

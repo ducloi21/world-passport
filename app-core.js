@@ -11,6 +11,9 @@
           activeTab: p.activeTab || 'map',
           watermarkOn: typeof p.watermarkOn === 'boolean' ? p.watermarkOn : true,
           travelerName: p.travelerName || 'Traveler',
+          nationality: p.nationality || 'VN',
+          onboarded: !!p.onboarded,
+          includeAppLink: typeof p.includeAppLink === 'boolean' ? p.includeAppLink : false,
           storyFooter: typeof p.storyFooter === 'string' && p.storyFooter.trim() ? p.storyFooter.trim() : DEFAULT_STORY_FOOTER,
           countries: p.countries && typeof p.countries === 'object' ? p.countries : {},
           visitedDates: p.visitedDates && typeof p.visitedDates === 'object' ? p.visitedDates : {},
@@ -94,7 +97,7 @@
       }
     } catch (e) {}
     return {
-      appLang: 'vi', activeTab: 'map', watermarkOn: true, travelerName: 'Traveler', storyFooter: DEFAULT_STORY_FOOTER,
+      appLang: 'vi', activeTab: 'map', watermarkOn: true, travelerName: 'Traveler', nationality: 'VN', onboarded: false, includeAppLink: false, storyFooter: DEFAULT_STORY_FOOTER,
       countries: {}, visitedDates: {}, rescueByCountry: {}, stampMemories: {}, timeCapsule: null, savedPhrases: [], activeLang: 'zh',
       trip: { destId: '156', departDate: '', passportExp: '' },
       checklistsByCountry: {}
@@ -261,9 +264,13 @@
     return { id, code: ISO_NUM_TO_A2[id] || '', name: id, en: id, flag: getFlagByNumericId(id, id), cont: CONTINENT_BY_ISO[id] || 'other', lang: 'en', visaType: 'neutral', chk: 'mena_other', groups: [] };
   }
   function getVisaText(type) {
-    if (type === 'free') return t('visaFree');
-    if (type === 'visa') return t('visaNeed');
-    return t('visaCheck');
+    const nat = state.nationality || 'VN';
+    if (nat !== 'VN') {
+      return `Tùy quốc tịch ${nat} — kiểm tra cổng chính thức (12/2026)`;
+    }
+    if (type === 'free') return `${t('visaFree')} · VN (12/2026)`;
+    if (type === 'visa') return `${t('visaNeed')} · VN (12/2026)`;
+    return `${t('visaCheck')} (12/2026)`;
   }
   function getCountryState(id) {
     const c = state.countries[id];

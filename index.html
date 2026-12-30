@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f19">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Hộ Chiếu Số Thế Giới — Sandara Visa</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
@@ -110,9 +113,12 @@
             <span data-i18n="btnStamps">Trang tem hộ chiếu</span>
           </button>
         </div>
-        <div style="margin-top:8px;">
-          <button type="button" class="btn btn-ghost btn-full btn-sm" id="btnOpenReceipt" style="border-color:rgba(243,217,139,0.28); color:var(--gold-light);">
-            🧾 Hóa đơn ký ức (Memory Receipt 9:16)
+        <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnOpenReceipt" style="border-color:rgba(243,217,139,0.28); color:var(--gold-light);">
+            🧾 Hóa đơn ký ức
+          </button>
+          <button type="button" class="btn btn-outline-gold btn-sm" id="btnOpenShareHub">
+            📤 Xuất &amp; Chia sẻ
           </button>
         </div>
       </div>
@@ -219,6 +225,23 @@
         <h1 class="passport-heading" style="font-size:18px; margin-bottom:12px;" data-i18n="prepHeading">Đếm ngược, hạn hộ chiếu &amp; checklist theo nước</h1>
         <div class="form-grid">
           <div class="field span-2">
+            <label for="selectNationality">Quốc tịch hộ chiếu của bạn</label>
+            <select id="selectNationality">
+              <option value="VN">🇻🇳 Việt Nam</option>
+              <option value="KR">🇰🇷 Hàn Quốc (South Korea)</option>
+              <option value="JP">🇯🇵 Nhật Bản (Japan)</option>
+              <option value="CN">🇨🇳 Trung Quốc (China)</option>
+              <option value="TW">🇹🇼 Đài Loan (Taiwan)</option>
+              <option value="SG">🇸🇬 Singapore</option>
+              <option value="TH">🇹🇭 Thái Lan (Thailand)</option>
+              <option value="US">🇺🇸 Hoa Kỳ (United States)</option>
+              <option value="GB">🇬🇧 Vương quốc Anh (UK)</option>
+              <option value="FR">🇫🇷 Pháp (France)</option>
+              <option value="AU">🇦🇺 Úc (Australia)</option>
+              <option value="OTHER">🌍 Quốc tịch khác</option>
+            </select>
+          </div>
+          <div class="field span-2">
             <label for="selectDestCountry" data-i18n="lblDestCountry">Quốc gia sắp đi (tự đổi checklist phù hợp)</label>
             <select id="selectDestCountry"></select>
           </div>
@@ -271,6 +294,7 @@
               <button type="button" class="preset-chip" id="btnTranslateAddr" style="flex-shrink:0;">Dịch nhanh</button>
             </div>
             <textarea id="rescueLocalAddrInput" maxlength="260" placeholder="Dán từ app đặt phòng hoặc bấm Dịch nhanh..."></textarea>
+            <p class="privacy-note">Lưu ý quyền riêng tư: khi bấm <strong>Dịch nhanh</strong>, nội dung địa chỉ sẽ được gửi tới dịch vụ ngoài (MyMemory) để dịch tự động.</p>
           </div>
           <div class="field">
             <label for="rescuePhoneInput">Số điện thoại liên hệ hỗ trợ (tùy chọn)</label>
@@ -315,6 +339,7 @@
         </div>
       </div>
 
+      <div class="data-source-note">Thông tin tham khảo tổng quát theo rà soát <strong>12/2026</strong> (IATA / cổng xuất nhập cảnh chính thức từng nước). Quy định hộ chiếu và miễn thị thực thay đổi theo quốc tịch — vui lòng kiểm tra lại trước ngày bay.</div>
       <div class="notice-neutral" id="prepNotice"></div>
     </section>
 
@@ -346,6 +371,19 @@
         <p class="eco-desc" data-i18n="scratchDesc">Bản đồ cào tương tác mở dần từng dấu mộc cho năm 2027. Đường dẫn trực tuyến sẽ được nối sau khi hoàn thiện bản đẩy web.</p>
         <div>
           <button type="button" class="btn btn-outline-gold btn-sm" id="btnScratchSoon" data-i18n="btnNotifySoon">Nhận thông báo khi mở</button>
+        </div>
+      </div>
+
+      <div class="backup-card">
+        <div class="eyebrow">An toàn dữ liệu (Offline)</div>
+        <h2 class="eco-title" style="color:var(--gold-light); margin-bottom:6px;">Sao lưu &amp; Khôi phục (.json)</h2>
+        <p class="eco-desc">Toàn bộ quốc gia đã đi, tem, kỷ niệm và checklist được lưu trên thiết bị này. Bạn có thể xuất file <code>.json</code> để sao lưu hoặc chuyển sang máy khác.</p>
+        <div class="backup-actions">
+          <button type="button" class="btn btn-gold btn-sm" id="btnExportBackup">Xuất sao lưu .json</button>
+          <label class="mem-file-label" style="margin:0;">
+            Khôi phục từ .json
+            <input type="file" id="inputImportBackup" accept="application/json,.json">
+          </label>
         </div>
       </div>
 
@@ -669,6 +707,60 @@
   </div>
 </div>
 
+<!-- Onboarding 10 seconds Modal -->
+<div class="modal-backdrop" id="onboardingModal" role="dialog" aria-modal="true" style="z-index:85;">
+  <div class="modal-sheet" style="max-width:min(480px, 100vw);">
+    <div class="modal-head" style="margin-bottom:8px;">
+      <div>
+        <div class="eyebrow" style="margin-bottom:2px;">Khởi tạo nhanh 10 giây</div>
+        <h3 style="font-family:var(--font-serif); font-size:19px; margin:0; color:var(--gold-light);">Bạn đã từng đi những nước nào?</h3>
+      </div>
+    </div>
+    <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 12px;">Chọn nhanh các quốc gia phổ biến bên dưới để thắp sáng quả cầu 3D và nhận huy hiệu đầu tiên.</p>
+    <div class="modal-body-scroll">
+      <div class="onb-flag-grid" id="onbFlagGrid"></div>
+    </div>
+    <div class="story-actions-row" style="margin-top:12px;">
+      <button type="button" class="btn btn-ghost btn-sm" id="onbSkipBtn">Bỏ qua</button>
+      <button type="button" class="btn btn-gold btn-sm" id="onbDoneBtn">Hoàn tất &amp; Mở quả cầu</button>
+    </div>
+  </div>
+</div>
+
+<!-- Unified 1-door "Xuất & Chia sẻ" Share Hub Modal -->
+<div class="modal-backdrop" id="shareHubModal" role="dialog" aria-modal="true" style="z-index:80;">
+  <div class="modal-sheet" style="max-width:min(500px, 100vw);">
+    <div class="modal-head" style="margin-bottom:8px;">
+      <h3 style="font-family:var(--font-serif); font-size:18px; margin:0; color:var(--gold-light);">Xuất &amp; Chia sẻ</h3>
+      <button type="button" class="modal-close" id="shareHubClose" aria-label="Close">×</button>
+    </div>
+    <div class="share-tabs" role="tablist">
+      <button type="button" class="share-tab-btn active" data-share-tab="story">Story 9:16</button>
+      <button type="button" class="share-tab-btn" data-share-tab="receipt">Hóa đơn</button>
+      <button type="button" class="share-tab-btn" data-share-tab="stamps">Tem hộ chiếu</button>
+      <button type="button" class="share-tab-btn" data-share-tab="duel">Duel Card</button>
+    </div>
+    <div class="modal-body-scroll">
+      <label class="share-qr-row">
+        <input type="checkbox" id="shareHubQrToggle">
+        <span>Gắn QR &amp; link trung lập (<code>ducloi21.github.io/world-passport</code>) ở chân ảnh</span>
+      </label>
+      <div class="story-preview-wrap" style="min-height:140px;">
+        <img id="shareHubPreviewImg" class="story-preview-img" alt="Share preview" style="display:none;">
+        <div id="shareHubEmpty" class="share-empty" style="display:none;"></div>
+      </div>
+      <div style="margin-top:8px; text-align:center;">
+        <button type="button" class="preset-chip" id="shareHubOpenToolBtn">Sửa tên / chân ảnh</button>
+      </div>
+    </div>
+    <div class="story-actions-row" style="margin-top:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-ghost btn-sm" id="shareHubCloseBtn">Đóng</button>
+      <button type="button" class="btn btn-outline-gold btn-sm" id="shareHubShareBtn">Chia sẻ</button>
+      <a id="shareHubDownload" class="btn btn-gold btn-sm" download="world-passport-story-9x16.png">Tải PNG</a>
+    </div>
+  </div>
+</div>
+
 <!-- Fullscreen Show Card -->
 <div class="showcard-overlay" id="showcardOverlay" role="dialog" aria-modal="true">
   <div class="showcard-top">
@@ -694,5 +786,6 @@
 <script src="app-modals.js"></script>
 <script src="app-features.js"></script>
 <script src="app-v5.js"></script>
+<script src="app-v11.js"></script>
 </body>
 </html>
